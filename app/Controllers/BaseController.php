@@ -49,7 +49,7 @@ abstract class BaseController extends Controller
         if ($checked) return;
         $checked = true;
 
-        $lockFile = defined('WRITEPATH') ? WRITEPATH . 'db_installed.lock' : null;
+        $lockFile = defined('WRITEPATH') ? WRITEPATH . 'cache/db_installed.lock' : null;
         if ($lockFile && is_file($lockFile)) {
             return;
         }
