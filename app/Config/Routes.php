@@ -29,7 +29,7 @@ $routes->post('cart/remove-ajax', 'Cart::removeAjax');
 $routes->get('cart/remove/(:num)', 'Cart::remove/$1');
 $routes->get('checkout', 'Checkout::index');
 $routes->post('checkout/process', 'Checkout::process');
-$routes->get('checkout/piprapay-callback', 'Checkout::piprapayCallback');
+$routes->match(['get', 'post'], 'checkout/piprapay-callback', 'Checkout::piprapayCallback');
 $routes->post('checkout/piprapay-webhook', 'Checkout::piprapayWebhook');
 $routes->get('order-success/(:segment)', 'Checkout::success/$1');
 

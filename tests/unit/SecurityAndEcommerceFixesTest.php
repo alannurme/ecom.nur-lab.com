@@ -164,6 +164,14 @@ final class SecurityAndEcommerceFixesTest extends CIUnitTestCase
         ]);
         $this->assertFalse($res['success']);
         $this->assertNotEmpty($res['error']);
+
+        $svcSource = (string) file_get_contents(APPPATH . 'Libraries/PipraPayService.php');
+        $this->assertStringContainsString('MHS-PIPRAPAY-API-KEY:', $svcSource);
+        $this->assertStringContainsString('/verify-payment', $svcSource);
+
+        $checkoutSource = (string) file_get_contents(APPPATH . 'Controllers/Checkout.php');
+        $this->assertStringContainsString('transaction_ref', $checkoutSource);
+        $this->assertStringContainsString('mhs-piprapay-api-key', $checkoutSource);
     }
 
     public function testAllControllerClassesAndRoutedMethodsExist(): void

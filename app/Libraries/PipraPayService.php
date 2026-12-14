@@ -41,9 +41,16 @@ class PipraPayService
         $name = (string) ($params['customer_name'] ?? 'Customer');
         $email = (string) ($params['customer_email'] ?? 'customer@example.com');
         $phone = (string) ($params['customer_phone'] ?? '01700000000');
+        $redirectUrl = (string) ($params['redirect_url'] ?? base_url());
+        $metadata = is_array($params['metadata'] ?? null) ? $params['metadata'] : [];
+        if (empty($metadata['invoiceid']) && !empty($metadata['order_code'])) {
+            $metadata['invoiceid'] = (string) $metadata['order_code'];
+        }
 
         $payload = [
             'full_name'      => $name,
+            'email_address'  => $email !== '' ? $email : 'customer@example.com',
+            'mobile_number'  => $phone !== '' ? $phone : '01700000000',
             'email_mobile'   => $phone !== '' ? $phone : $email,
             'customer_name'  => $name,
             'customer_email' => $email,
@@ -52,15 +59,13 @@ class PipraPayService
             'phone'          => $phone,
             'amount'         => $amount,
             'currency'       => (string) ($params['currency'] ?? 'BDT'),
-            'metadata'       => $params['metadata'] ?? [],
-            'redirect_url'   => (string) ($params['redirect_url'] ?? base_url()),
-            'cancel_url'     => (string) ($params['cancel_url'] ?? $params['redirect_url'] ?? base_url()),
+            'metadata'       => $metadata,
+            'return_url'     => $redirectUrl,
+            'redirect_url'   => $redirectUrl,
+            'cancel_url'     => (string) ($params['cancel_url'] ?? $redirectUrl),
+            'webhook_url'    => (string) ($params['webhook_url'] ?? $redirectUrl),
             'return_type'    => 'GET',
         ];
-
-        if (!empty($params['webhook_url'])) {
-            $payload['webhook_url'] = (string) $params['webhook_url'];
-        }
 
         $endpoints = [
             $apiRoot . '/checkout/redirect',
@@ -119,31 +124,52 @@ class PipraPayService
             ? $config['base_url']
             : $config['base_url'] . '/api';
 
-        $res = $this->postJson($apiRoot . '/verify-payments', $config['api_key'], ['pp_id' => $ppId]);
-        return $res['ok'] ? $res['data'] : null;
+        foreach (['/verify-payment', '/verify-payments'] as $ep) {
+            $res = $this->postJson($apiRoot . $ep, $config['api_key'], [
+                'pp_id'  => $ppId,
+                'trx_id' => $ppId,
+            ]);
+            if ($res['ok'] && is_array($res['data']) && empty($res['data']['error'])) {
+                return $res['data'];
+            }
+        }
+        return null;
     }
 
     private function postJson(string $endpoint, string $apiKey, array $payload): array
     {
-        $ch = curl_init($endpoint);
-        curl_setopt($ch, CURLOPT_POST, true);
-        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 15);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+        $headers = [
             'Content-Type: application/json',
             'Accept: application/json',
+            'MHS-PIPRAPAY-API-KEY: ' . $apiKey,
             'mh-piprapay-api-key: ' . $apiKey,
             'x-api-key: ' . $apiKey,
-            'api-key: ' . $apiKey,
             'Authorization: Bearer ' . $apiKey,
-        ]);
+        ];
 
-        $response = curl_exec($ch);
-        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlError = curl_error($ch);
-        curl_close($ch);
+        $execute = static function (bool $verifyPeer) use ($endpoint, $payload, $headers): array {
+            $ch = curl_init($endpoint);
+            curl_setopt($ch, CURLOPT_POST, true);
+            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 15);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, $verifyPeer);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, $verifyPeer ? 2 : 0);
+            curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+
+            $response = curl_exec($ch);
+            $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $curlErrno = curl_errno($ch);
+            $curlError = curl_error($ch);
+            curl_close($ch);
+
+            return [$response, $httpCode, $curlErrno, $curlError];
+        };
+
+        [$response, $httpCode, $curlErrno, $curlError] = $execute(true);
+        if (($response === false || $response === '') && $curlErrno === 60 && defined('ENVIRONMENT') && ENVIRONMENT === 'development') {
+            [$response, $httpCode, $curlErrno, $curlError] = $execute(false);
+        }
 
         if ($response === false || $response === '') {
             return [

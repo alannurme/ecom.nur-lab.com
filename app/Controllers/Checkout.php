@@ -211,17 +211,28 @@ class Checkout extends BaseController
 
     public function piprapayCallback()
     {
-        $orderCode = trim((string) $this->request->getGet('order_code'));
-        $ppId = trim((string) ($this->request->getGet('pp_id') ?? $this->request->getGet('transaction_id') ?? ''));
+        $orderCode = trim((string) $this->request->getGetPost('order_code'));
+        $ppId = trim((string) (
+            $this->request->getGetPost('pp_id')
+            ?? $this->request->getGetPost('transaction_ref')
+            ?? $this->request->getGetPost('trx_id')
+            ?? $this->request->getGetPost('transaction_id')
+            ?? ''
+        ));
 
-        if ($orderCode === '') {
+        if ($orderCode === '' && $ppId === '') {
             return redirect()->to(base_url());
         }
 
         if ($ppId !== '') {
             $pipraPay = new \App\Libraries\PipraPayService();
             $data = $pipraPay->verifyPayment($ppId);
-            if (is_array($data) && (($data['status'] ?? '') === 'completed' || ($data['payment_status'] ?? '') === 'paid')) {
+            if ($orderCode === '' && is_array($data)) {
+                $orderCode = trim((string) ($data['metadata']['order_code'] ?? ($data['metadata']['invoiceid'] ?? '')));
+            }
+            $status = strtolower((string) ($data['status'] ?? ''));
+            $paymentStatus = strtolower((string) ($data['payment_status'] ?? ''));
+            if (is_array($data) && ($status === 'completed' || $paymentStatus === 'completed' || $paymentStatus === 'paid')) {
                 $order = $this->db->table('orders')->where('code', $orderCode)->get()->getRowArray();
                 if ($order) {
                     $this->db->table('orders')->where('id', $order['id'])->update([
@@ -237,6 +248,10 @@ class Checkout extends BaseController
             }
         }
 
+        if ($orderCode === '') {
+            return redirect()->to(base_url());
+        }
+
         return redirect()->to(base_url('order-success/' . $orderCode));
     }
 
@@ -249,14 +264,18 @@ class Checkout extends BaseController
 
         $settingModel = new SettingModel();
         $apiKey = trim((string) $settingModel->getSetting('piprapay_api_key', ''));
-        $incomingKey = $this->request->getHeaderLine('x-api-key') ?: $this->request->getHeaderLine('mh-piprapay-api-key');
+        $incomingKey = $this->request->getHeaderLine('mhs-piprapay-api-key')
+            ?: ($this->request->getHeaderLine('mh-piprapay-api-key')
+            ?: $this->request->getHeaderLine('x-api-key'));
 
         if ($apiKey === '' || !hash_equals($apiKey, $incomingKey)) {
             return $this->response->setStatusCode(403)->setJSON(['status' => 'unauthorized']);
         }
 
-        $orderCode = $payload['metadata']['order_code'] ?? ($payload['order_code'] ?? '');
-        if ($orderCode !== '' && (($payload['status'] ?? '') === 'completed' || ($payload['payment_status'] ?? '') === 'paid')) {
+        $orderCode = $payload['metadata']['order_code'] ?? ($payload['metadata']['invoiceid'] ?? ($payload['order_code'] ?? ''));
+        $status = strtolower((string) ($payload['status'] ?? ''));
+        $paymentStatus = strtolower((string) ($payload['payment_status'] ?? ''));
+        if ($orderCode !== '' && ($status === 'completed' || $paymentStatus === 'completed' || $paymentStatus === 'paid')) {
             $order = $this->db->table('orders')->where('code', $orderCode)->get()->getRowArray();
             if ($order) {
                 $this->db->table('orders')->where('id', $order['id'])->update([
