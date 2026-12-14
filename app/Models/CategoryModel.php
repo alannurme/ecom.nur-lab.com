@@ -90,8 +90,41 @@ class CategoryModel extends Model
         return $allSubs;
     }
 
+    private function getCacheVersion(): int
+    {
+        try {
+            $cache = \Config\Services::cache();
+            $ver = (int) ($cache->get('cat_cache_version') ?? 1);
+            return $ver > 0 ? $ver : 1;
+        } catch (\Throwable $e) {
+            return 1;
+        }
+    }
+
+    public function clearCache(): void
+    {
+        try {
+            $cache = \Config\Services::cache();
+            $ver = (int) ($cache->get('cat_cache_version') ?? 1);
+            $cache->save('cat_cache_version', $ver + 1, 86400);
+        } catch (\Throwable $e) {
+            // Ignore cache errors
+        }
+    }
+
     public function getMainCategories(int $limit = 50): array
     {
+        $cacheKey = 'cat_main_' . $this->getCacheVersion() . '_' . $limit;
+        try {
+            $cache = \Config\Services::cache();
+            $cached = $cache->get($cacheKey);
+            if (is_array($cached)) {
+                return $cached;
+            }
+        } catch (\Throwable $e) {
+            $cache = null;
+        }
+
         try {
             $db = \Config\Database::connect();
             if (!$db->tableExists('categories')) {
@@ -190,6 +223,14 @@ class CategoryModel extends Model
             }
             unset($root);
 
+            if (isset($cache)) {
+                try {
+                    $cache->save($cacheKey, $result, 300);
+                } catch (\Throwable $e) {
+                    // Ignore cache write errors
+                }
+            }
+
             return $result;
         } catch (\Throwable $e) {
             log_message('error', 'getMainCategories error: ' . $e->getMessage());
@@ -199,6 +240,17 @@ class CategoryModel extends Model
 
     public function getFeaturedCategories(int $limit = 8): array
     {
+        $cacheKey = 'cat_featured_' . $this->getCacheVersion() . '_' . $limit;
+        try {
+            $cache = \Config\Services::cache();
+            $cached = $cache->get($cacheKey);
+            if (is_array($cached)) {
+                return $cached;
+            }
+        } catch (\Throwable $e) {
+            $cache = null;
+        }
+
         $this->ensureSchemaIntegrity();
         try {
             $db = \Config\Database::connect();
@@ -230,6 +282,14 @@ class CategoryModel extends Model
                     ->getResultArray();
             }
 
+            if (isset($cache)) {
+                try {
+                    $cache->save($cacheKey, $results, 300);
+                } catch (\Throwable $e) {
+                    // Ignore cache write errors
+                }
+            }
+
             return $results;
         } catch (\Throwable $e) {
             log_message('error', 'getFeaturedCategories error: ' . $e->getMessage());
@@ -239,6 +299,17 @@ class CategoryModel extends Model
 
     public function getHotCategories(int $limit = 8): array
     {
+        $cacheKey = 'cat_hot_' . $this->getCacheVersion() . '_' . $limit;
+        try {
+            $cache = \Config\Services::cache();
+            $cached = $cache->get($cacheKey);
+            if (is_array($cached)) {
+                return $cached;
+            }
+        } catch (\Throwable $e) {
+            $cache = null;
+        }
+
         $this->ensureSchemaIntegrity();
         try {
             $db = \Config\Database::connect();
@@ -272,6 +343,14 @@ class CategoryModel extends Model
                     ->getResultArray();
             }
 
+            if (isset($cache)) {
+                try {
+                    $cache->save($cacheKey, $results, 300);
+                } catch (\Throwable $e) {
+                    // Ignore cache write errors
+                }
+            }
+
             return $results;
         } catch (\Throwable $e) {
             log_message('error', 'getHotCategories error: ' . $e->getMessage());
@@ -281,6 +360,17 @@ class CategoryModel extends Model
 
     public function getHomeShowcaseCategories(int $limit = 6): array
     {
+        $cacheKey = 'cat_showcase_' . $this->getCacheVersion() . '_' . $limit;
+        try {
+            $cache = \Config\Services::cache();
+            $cached = $cache->get($cacheKey);
+            if (is_array($cached)) {
+                return $cached;
+            }
+        } catch (\Throwable $e) {
+            $cache = null;
+        }
+
         $this->ensureSchemaIntegrity();
         try {
             $db = \Config\Database::connect();
@@ -325,6 +415,14 @@ class CategoryModel extends Model
                 // Only include if category has at least 1 product
                 if (!empty($cat['products'])) {
                     $result[] = $cat;
+                }
+            }
+
+            if (isset($cache)) {
+                try {
+                    $cache->save($cacheKey, $result, 300);
+                } catch (\Throwable $e) {
+                    // Ignore cache write errors
                 }
             }
 

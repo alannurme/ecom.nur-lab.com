@@ -82,7 +82,29 @@
         overflow: hidden;
         box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.12);
     }
-    
+
+    .hero-banner-wrap {
+        height: 240px;
+    }
+
+    @media (min-width: 768px) {
+        .hero-banner-wrap {
+            height: 400px;
+        }
+    }
+
+    @media (min-width: 992px) {
+        .hero-banner-wrap {
+            height: 460px;
+        }
+    }
+
+    @media (min-width: 1200px) {
+        .hero-banner-wrap {
+            height: 520px;
+        }
+    }
+
     .hero-banner-img {
         border-radius: 20px;
         object-fit: cover;
@@ -560,7 +582,7 @@
                             <?php foreach ($sliders as $slider): ?>
                                 <div class="carousel-box">
                                     <a href="<?= base_url('products') ?>" class="d-block">
-                                        <div class="d-block mw-100 img-fit overflow-hidden h-200px h-md-360px h-lg-480px h-xl-520px">
+                                        <div class="d-block mw-100 img-fit overflow-hidden hero-banner-wrap">
                                             <img class="img-fit h-100 w-100 hero-banner-img"
                                                  src="<?= base_url($slider['file_name']) ?>"
                                                  alt="<?= esc($site_name) ?> Banner"

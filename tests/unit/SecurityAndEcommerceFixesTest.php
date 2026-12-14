@@ -174,6 +174,20 @@ final class SecurityAndEcommerceFixesTest extends CIUnitTestCase
         $this->assertStringContainsString('mhs-piprapay-api-key', $checkoutSource);
     }
 
+    public function testRedisCacheIsConfiguredWithSafeFallback(): void
+    {
+        $cacheConfig = new \Config\Cache();
+        $this->assertSame('redis', $cacheConfig->handler);
+        $this->assertSame('file', $cacheConfig->backupHandler);
+        $this->assertSame('127.0.0.1', $cacheConfig->redis['host']);
+        $this->assertSame(6379, $cacheConfig->redis['port']);
+
+        $cache = \Config\Services::cache();
+        $this->assertTrue($cache->save('phpunit_redis_check', 'ok', 60));
+        $this->assertSame('ok', $cache->get('phpunit_redis_check'));
+        $cache->delete('phpunit_redis_check');
+    }
+
     public function testAllControllerClassesAndRoutedMethodsExist(): void
     {
         $routesSource = file_get_contents(APPPATH . 'Config/Routes.php');

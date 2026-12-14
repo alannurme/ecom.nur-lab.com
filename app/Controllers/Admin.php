@@ -800,6 +800,7 @@ class Admin extends BaseController
         if (!empty($id) && in_array($field, ['featured', 'hot_category', 'home_showcase'])) {
             $val = ($field === 'hot_category') ? (string)($status ? 1 : 0) : ($status ? 1 : 0);
             $this->db->table('categories')->where('id', $id)->update([$field => $val]);
+            (new \App\Models\CategoryModel())->clearCache();
             return $this->response->setJSON(['status' => 1, 'message' => 'Category updated successfully']);
         }
         return $this->response->setJSON(['status' => 0, 'message' => 'Invalid parameters']);
@@ -854,6 +855,7 @@ class Admin extends BaseController
         ];
 
         $this->db->table('categories')->insert($insertData);
+        (new \App\Models\CategoryModel())->clearCache();
 
         return redirect()->to(base_url('admin/categories'))->with('success', 'Category created successfully');
     }
@@ -931,6 +933,7 @@ class Admin extends BaseController
         }
 
         $this->db->table('categories')->where('id', $id)->update($updateData);
+        (new \App\Models\CategoryModel())->clearCache();
 
         return redirect()->to(base_url('admin/categories'))->with('success', 'Category updated successfully');
     }
@@ -938,6 +941,7 @@ class Admin extends BaseController
     public function deleteCategory($id)
     {
         $this->db->table('categories')->where('id', $id)->delete();
+        (new \App\Models\CategoryModel())->clearCache();
         return redirect()->to(base_url('admin/categories'))->with('success', 'Category deleted successfully');
     }
 

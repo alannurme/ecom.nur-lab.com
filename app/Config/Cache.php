@@ -22,7 +22,7 @@ class Cache extends BaseConfig
      * The name of the preferred handler that should be used. If for some reason
      * it is not available, the $backupHandler will be used in its place.
      */
-    public string $handler = 'file';
+    public string $handler = 'redis';
 
     /**
      * --------------------------------------------------------------------------
@@ -33,7 +33,7 @@ class Cache extends BaseConfig
      * unreachable. Often, 'file' is used here since the filesystem is
      * always available, though that's not always practical for the app.
      */
-    public string $backupHandler = 'dummy';
+    public string $backupHandler = 'file';
 
     /**
      * --------------------------------------------------------------------------
@@ -43,7 +43,7 @@ class Cache extends BaseConfig
      * This string is added to all cache item names to help avoid collisions
      * if you run multiple applications with the same cache engine.
      */
-    public string $prefix = '';
+    public string $prefix = 'ecom_nurlab_';
 
     /**
      * --------------------------------------------------------------------------
@@ -127,11 +127,33 @@ class Cache extends BaseConfig
         'host'       => '127.0.0.1',
         'password'   => null,
         'port'       => 6379,
-        'timeout'    => 0,
+        'timeout'    => 1,
         'async'      => false, // specific to Predis and ignored by the native Redis extension
         'persistent' => false,
         'database'   => 0,
     ];
+
+    public function __construct()
+    {
+        parent::__construct();
+
+        $envHost = env('cache.redis.host');
+        if (is_string($envHost) && trim($envHost) !== '') {
+            $this->redis['host'] = trim($envHost);
+        }
+        $envPort = env('cache.redis.port');
+        if ($envPort !== null && $envPort !== '') {
+            $this->redis['port'] = (int) $envPort;
+        }
+        $envPass = env('cache.redis.password');
+        if ($envPass !== null && $envPass !== '') {
+            $this->redis['password'] = (string) $envPass;
+        }
+        $envDb = env('cache.redis.database');
+        if ($envDb !== null && $envDb !== '') {
+            $this->redis['database'] = (int) $envDb;
+        }
+    }
 
     /**
      * --------------------------------------------------------------------------
