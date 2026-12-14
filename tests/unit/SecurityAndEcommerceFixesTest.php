@@ -153,6 +153,19 @@ final class SecurityAndEcommerceFixesTest extends CIUnitTestCase
         @unlink($tempBackup);
     }
 
+    public function testPipraPayServiceHandlesMissingApiKeyCleanly(): void
+    {
+        $service = new \App\Libraries\PipraPayService();
+        $res = $service->createCheckoutSession([
+            'amount'         => 10.00,
+            'customer_name'  => 'Test',
+            'customer_email' => 'test@example.com',
+            'customer_phone' => '01700000000',
+        ]);
+        $this->assertFalse($res['success']);
+        $this->assertNotEmpty($res['error']);
+    }
+
     public function testAllControllerClassesAndRoutedMethodsExist(): void
     {
         $routesSource = file_get_contents(APPPATH . 'Config/Routes.php');

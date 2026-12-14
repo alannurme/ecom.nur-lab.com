@@ -8,6 +8,12 @@
             </div>
             <h2 class="fw-800 text-dark mb-2">Thank You For Your Order!</h2>
             <p class="text-secondary fs-15 mb-4">Your order has been placed successfully and is being processed.</p>
+
+            <?php if (session()->getFlashdata('warning')): ?>
+                <div class="alert alert-warning border-0 fs-13 mb-4 text-left">
+                    <i class="las la-exclamation-triangle mr-1"></i> <?= esc(session()->getFlashdata('warning')) ?>
+                </div>
+            <?php endif; ?>
             
             <div class="bg-light p-3 rounded mb-4 d-inline-block px-4">
                 <span class="text-muted fs-13 d-block">Order Reference Code:</span>

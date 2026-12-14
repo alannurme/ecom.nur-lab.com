@@ -2767,58 +2767,25 @@ class Admin extends BaseController
         return redirect()->to(base_url('admin/setup/payment-methods'))->with('success', 'Payment method settings updated successfully.');
     }
 
-    public function testPipraPay() {
-        $settingModel = new \App\Models\SettingModel();
-        $apiKey = trim((string) $settingModel->getSetting('piprapay_api_key', ''));
-        $baseUrl = rtrim((string) $settingModel->getSetting('piprapay_base_url', ''), '/');
-
-        if ($apiKey === '' || $baseUrl === '') {
-            return redirect()->to(base_url('admin/setup/payment-methods'))
-                ->with('error', 'Please configure PipraPay Base URL and API Key before testing.');
-        }
-
-        $endpoint = (strpos($baseUrl, '/api') !== false ? $baseUrl : $baseUrl . '/api') . '/checkout/redirect';
-
-        $payload = [
+    public function testPipraPay()
+    {
+        $pipraPay = new \App\Libraries\PipraPayService();
+        $result = $pipraPay->createCheckoutSession([
             'amount'         => 10.00,
             'currency'       => 'BDT',
             'customer_name'  => 'Test Admin',
             'customer_email' => 'admin@nur-lab.com',
             'customer_phone' => '01700000000',
-            'mobile'         => '01700000000',
-            'phone'          => '01700000000',
-            'redirect_url'   => base_url('admin/setup/payment-methods')
-        ];
-
-        $ch = curl_init($endpoint);
-        curl_setopt($ch, CURLOPT_POST, true);
-        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 10);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-        curl_setopt($ch, CURLOPT_HTTPHEADER, [
-            'Content-Type: application/json',
-            'x-api-key: ' . $apiKey,
-            'api-key: ' . $apiKey,
-            'Authorization: Bearer ' . $apiKey
+            'redirect_url'   => base_url('admin/setup/payment-methods'),
+            'cancel_url'     => base_url('admin/setup/payment-methods'),
         ]);
 
-        $response = curl_exec($ch);
-        curl_close($ch);
-
-        if ($response) {
-            $resData = json_decode($response, true);
-            $paymentUrl = $resData['pp_url'] ?? ($resData['data']['payment_url'] ?? ($resData['payment_url'] ?? ($resData['url'] ?? '')));
-            if (!empty($paymentUrl) && filter_var($paymentUrl, FILTER_VALIDATE_URL)) {
-                return redirect()->to($paymentUrl);
-            }
-            $err = $resData['message'] ?? ($resData['error']['message'] ?? ($resData['error'] ?? 'Unknown gateway error'));
-            return redirect()->to(base_url('admin/setup/payment-methods'))
-                ->with('error', 'PipraPay API Gateway Error: ' . (is_array($err) ? json_encode($err) : (string) $err));
+        if (!empty($result['success']) && !empty($result['payment_url'])) {
+            return redirect()->to($result['payment_url']);
         }
 
         return redirect()->to(base_url('admin/setup/payment-methods'))
-            ->with('error', 'Could not connect to PipraPay Gateway API endpoint.');
+            ->with('error', 'PipraPay Error: ' . ($result['error'] ?? 'Could not connect to gateway.'));
     }
     public function setupVatTax() { return view('admin/setup/generic', ['page_title' => 'Vat & TAX Setup']); }
     public function setupPickupPoint() { return view('admin/setup/generic', ['page_title' => 'Pickup Point Setup']); }

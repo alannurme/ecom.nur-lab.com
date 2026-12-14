@@ -56,8 +56,9 @@ abstract class BaseController extends Controller
 
         try {
             $db = \Config\Database::connect();
-            if ($db->tableExists('categories') && $db->tableExists('products')) {
-                if ($lockFile) {
+            $existingTables = $db->listTables();
+            if (!empty($existingTables)) {
+                if ($lockFile && $db->tableExists('categories') && $db->tableExists('products')) {
                     @file_put_contents($lockFile, date('c'));
                 }
                 return;

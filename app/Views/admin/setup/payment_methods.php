@@ -85,6 +85,17 @@
 </div>
 
 <div class="px-3 px-md-2rem mb-4">
+    <?php if (session()->getFlashdata('success')): ?>
+        <div class="alert alert-success border-0 shadow-sm mb-3">
+            <i class="las la-check-circle mr-1"></i> <?= esc(session()->getFlashdata('success')) ?>
+        </div>
+    <?php endif; ?>
+    <?php if (session()->getFlashdata('error')): ?>
+        <div class="alert alert-danger border-0 shadow-sm mb-3">
+            <i class="las la-exclamation-circle mr-1"></i> <?= esc(session()->getFlashdata('error')) ?>
+        </div>
+    <?php endif; ?>
+
     <div class="row">
         <!-- COD Card -->
         <div class="col-md-6 col-lg-4 mb-4">

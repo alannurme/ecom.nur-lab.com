@@ -180,50 +180,27 @@ class Checkout extends BaseController
 
         // If online payment selected, initiate PipraPay gateway redirect
         if ($paymentMethod === 'online_payment') {
-            $apiKey = trim((string) $settingModel->getSetting('piprapay_api_key', ''));
-            $baseUrl = rtrim((string) $settingModel->getSetting('piprapay_base_url', ''), '/');
+            $pipraPay = new \App\Libraries\PipraPayService();
+            $result = $pipraPay->createCheckoutSession([
+                'amount'         => $grandTotal,
+                'currency'       => 'BDT',
+                'customer_name'  => $name,
+                'customer_email' => $email,
+                'customer_phone' => $phone,
+                'metadata'       => ['order_code' => $orderCode],
+                'redirect_url'   => base_url('checkout/piprapay-callback?order_code=' . urlencode($orderCode)),
+                'cancel_url'     => base_url('checkout'),
+                'webhook_url'    => base_url('checkout/piprapay-webhook'),
+            ]);
 
-            if ($apiKey !== '' && $baseUrl !== '') {
-                $endpoint = (strpos($baseUrl, '/api') !== false ? $baseUrl : $baseUrl . '/api') . '/checkout/redirect';
-                $payload = [
-                    'amount'         => $grandTotal,
-                    'currency'       => 'BDT',
-                    'customer_name'  => $name,
-                    'customer_email' => $email,
-                    'customer_phone' => $phone,
-                    'metadata'       => ['order_code' => $orderCode],
-                    'redirect_url'   => base_url('checkout/piprapay-callback?order_code=' . urlencode($orderCode)),
-                    'webhook_url'    => base_url('checkout/piprapay-webhook'),
-                ];
+            $this->session->remove('cart');
 
-                $ch = curl_init($endpoint);
-                curl_setopt($ch, CURLOPT_POST, true);
-                curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
-                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-                curl_setopt($ch, CURLOPT_TIMEOUT, 15);
-                curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-                curl_setopt($ch, CURLOPT_HTTPHEADER, [
-                    'Content-Type: application/json',
-                    'x-api-key: ' . $apiKey,
-                    'Authorization: Bearer ' . $apiKey,
-                ]);
-                $response = curl_exec($ch);
-                curl_close($ch);
-
-                if ($response) {
-                    $resData = json_decode($response, true);
-                    $paymentUrl = $resData['pp_url'] ?? ($resData['data']['payment_url'] ?? ($resData['payment_url'] ?? ($resData['url'] ?? '')));
-                    if (!empty($paymentUrl) && filter_var($paymentUrl, FILTER_VALIDATE_URL)) {
-                        $this->session->remove('cart');
-                        return redirect()->to($paymentUrl);
-                    }
-                }
+            if (!empty($result['success']) && !empty($result['payment_url'])) {
+                return redirect()->to($result['payment_url']);
             }
 
-            // Gateway unavailable or misconfigured: keep order unpaid and inform customer
-            $this->session->remove('cart');
             return redirect()->to(base_url('order-success/' . $orderCode))
-                ->with('warning', 'Order created, but online payment gateway could not be reached. Status remains unpaid.');
+                ->with('warning', 'Order created, but online payment gateway error: ' . ($result['error'] ?? 'Status remains unpaid.'));
         }
 
         // Clear cart
@@ -242,38 +219,20 @@ class Checkout extends BaseController
         }
 
         if ($ppId !== '') {
-            $settingModel = new SettingModel();
-            $apiKey = trim((string) $settingModel->getSetting('piprapay_api_key', ''));
-            $baseUrl = rtrim((string) $settingModel->getSetting('piprapay_base_url', ''), '/');
-            if ($apiKey !== '' && $baseUrl !== '') {
-                $verifyEndpoint = (strpos($baseUrl, '/api') !== false ? $baseUrl : $baseUrl . '/api') . '/verify-payments';
-                $ch = curl_init($verifyEndpoint);
-                curl_setopt($ch, CURLOPT_POST, true);
-                curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode(['pp_id' => $ppId]));
-                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-                curl_setopt($ch, CURLOPT_TIMEOUT, 10);
-                curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-                curl_setopt($ch, CURLOPT_HTTPHEADER, [
-                    'Content-Type: application/json',
-                    'x-api-key: ' . $apiKey,
-                    'Authorization: Bearer ' . $apiKey,
-                ]);
-                $resp = curl_exec($ch);
-                curl_close($ch);
-                $data = $resp ? json_decode($resp, true) : null;
-                if (is_array($data) && (($data['status'] ?? '') === 'completed' || ($data['payment_status'] ?? '') === 'paid')) {
-                    $order = $this->db->table('orders')->where('code', $orderCode)->get()->getRowArray();
-                    if ($order) {
-                        $this->db->table('orders')->where('id', $order['id'])->update([
-                            'payment_status' => 'paid',
-                            'payment_details' => json_encode($data),
-                            'updated_at' => date('Y-m-d H:i:s'),
-                        ]);
-                        $this->db->table('order_details')->where('order_id', $order['id'])->update([
-                            'payment_status' => 'paid',
-                            'updated_at' => date('Y-m-d H:i:s'),
-                        ]);
-                    }
+            $pipraPay = new \App\Libraries\PipraPayService();
+            $data = $pipraPay->verifyPayment($ppId);
+            if (is_array($data) && (($data['status'] ?? '') === 'completed' || ($data['payment_status'] ?? '') === 'paid')) {
+                $order = $this->db->table('orders')->where('code', $orderCode)->get()->getRowArray();
+                if ($order) {
+                    $this->db->table('orders')->where('id', $order['id'])->update([
+                        'payment_status' => 'paid',
+                        'payment_details' => json_encode($data),
+                        'updated_at' => date('Y-m-d H:i:s'),
+                    ]);
+                    $this->db->table('order_details')->where('order_id', $order['id'])->update([
+                        'payment_status' => 'paid',
+                        'updated_at' => date('Y-m-d H:i:s'),
+                    ]);
                 }
             }
         }
