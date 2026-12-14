@@ -18,6 +18,17 @@
 </div>
 
 <div class="px-3 px-md-2rem mb-4">
+    <?php if (session()->getFlashdata('success')): ?>
+        <div class="alert alert-success rounded-2 border-0 shadow-sm mb-3">
+            <i class="las la-check-circle mr-1"></i> <?= esc(session()->getFlashdata('success')) ?>
+        </div>
+    <?php endif; ?>
+    <?php if (session()->getFlashdata('error')): ?>
+        <div class="alert alert-danger rounded-2 border-0 shadow-sm mb-3">
+            <i class="las la-exclamation-circle mr-1"></i> <?= esc(session()->getFlashdata('error')) ?>
+        </div>
+    <?php endif; ?>
+
     <!-- Informational Alert -->
     <div class="alert alert-info rounded-2 border-0 shadow-sm mb-4">
         <div class="d-flex align-items-center">
@@ -46,35 +57,34 @@
                         </tr>
                     </thead>
                     <tbody>
-                        <?php
-                        $backups = [
-                            ['id' => 1, 'name' => 'db_backup_2026_10_07_full.sql.gz', 'size' => '14.2 MB', 'date' => '2026-10-07 23:45:00'],
-                            ['id' => 2, 'name' => 'db_backup_2026_10_01_full.sql.gz', 'size' => '13.8 MB', 'date' => '2026-10-01 12:30:15'],
-                            ['id' => 3, 'name' => 'db_backup_2026_09_15_full.sql.gz', 'size' => '12.5 MB', 'date' => '2026-09-15 09:10:00'],
-                        ];
-                        foreach ($backups as $index => $b):
-                        ?>
-                        <tr>
-                            <td><?= $index + 1 ?></td>
-                            <td class="fw-600 text-dark">
-                                <i class="las la-file-archive text-primary fs-18 mr-2"></i>
-                                <?= esc($b['name']) ?>
-                            </td>
-                            <td><?= esc($b['size']) ?></td>
-                            <td><?= esc($b['date']) ?></td>
-                            <td class="text-right">
-                                <a href="javascript:void(0)" class="btn btn-soft-success btn-icon btn-circle btn-sm mr-1" title="Download">
-                                    <i class="las la-download"></i>
-                                </a>
-                                <a href="javascript:void(0)" class="btn btn-soft-info btn-icon btn-circle btn-sm mr-1" title="Restore Database">
-                                    <i class="las la-undo-alt"></i>
-                                </a>
-                                <a href="javascript:void(0)" class="btn btn-soft-danger btn-icon btn-circle btn-sm" title="Delete">
-                                    <i class="las la-trash"></i>
-                                </a>
-                            </td>
-                        </tr>
-                        <?php endforeach; ?>
+                        <?php if (!empty($backups)): ?>
+                            <?php foreach ($backups as $index => $b): ?>
+                            <tr>
+                                <td><?= $index + 1 ?></td>
+                                <td class="fw-600 text-dark">
+                                    <i class="las la-file-archive text-primary fs-18 mr-2"></i>
+                                    <?= esc($b['name']) ?>
+                                </td>
+                                <td><?= esc($b['size']) ?></td>
+                                <td><?= esc($b['date']) ?></td>
+                                <td class="text-right">
+                                    <a href="<?= base_url('admin/system/backup/download/' . urlencode($b['name'])) ?>" class="btn btn-soft-success btn-icon btn-circle btn-sm mr-1" title="Download">
+                                        <i class="las la-download"></i>
+                                    </a>
+                                    <form action="<?= base_url('admin/system/backup/delete/' . urlencode($b['name'])) ?>" method="POST" class="d-inline" onsubmit="return confirm('Delete this backup file permanently?')">
+                                        <?= csrf_field() ?>
+                                        <button type="submit" class="btn btn-soft-danger btn-icon btn-circle btn-sm" title="Delete">
+                                            <i class="las la-trash"></i>
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                            <tr>
+                                <td colspan="5" class="text-center py-4 text-muted">No backups found yet. Click "Create Database Backup" to generate one.</td>
+                            </tr>
+                        <?php endif; ?>
                     </tbody>
                 </table>
             </div>
@@ -127,15 +137,15 @@
                 <ul class="list-group list-group-flush">
                     <li class="list-group-item d-flex justify-content-between align-items-center px-0">
                         <code>writable/backups/</code>
-                        <span class="badge badge-success badge-inline">Writable (775)</span>
+                        <span class="badge badge-<?= !empty($permissions['backups']) ? 'success' : 'danger' ?> badge-inline"><?= !empty($permissions['backups']) ? 'Writable' : 'Not Writable' ?></span>
                     </li>
                     <li class="list-group-item d-flex justify-content-between align-items-center px-0">
-                        <code>public/uploads/</code>
-                        <span class="badge badge-success badge-inline">Writable (775)</span>
+                        <code>uploads/</code>
+                        <span class="badge badge-<?= !empty($permissions['uploads']) ? 'success' : 'danger' ?> badge-inline"><?= !empty($permissions['uploads']) ? 'Writable' : 'Not Writable' ?></span>
                     </li>
                     <li class="list-group-item d-flex justify-content-between align-items-center px-0">
                         <code>writable/cache/</code>
-                        <span class="badge badge-success badge-inline">Writable (775)</span>
+                        <span class="badge badge-<?= !empty($permissions['cache']) ? 'success' : 'danger' ?> badge-inline"><?= !empty($permissions['cache']) ? 'Writable' : 'Not Writable' ?></span>
                     </li>
                 </ul>
             </div>

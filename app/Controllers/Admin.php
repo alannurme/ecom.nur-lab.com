@@ -3141,14 +3141,207 @@ class Admin extends BaseController
         return redirect()->to(base_url('admin/system/update'))->with('info', 'Automated ZIP updates are disabled in this environment for safety.');
     }
     public function serverStatus() { return view('admin/system/server_status'); }
-    public function backupAndRestore() { return view('admin/system/backups'); }
-    public function createSystemBackup()
+    private function resolveBackupFilePath(string $filename): ?string
     {
+        $cleanName = basename(urldecode($filename));
+        if (!preg_match('/^[A-Za-z0-9_.-]+\.(sql|gz|zip)$/i', $cleanName)) {
+            return null;
+        }
+        $backupDir = realpath(WRITEPATH . 'backups');
+        if ($backupDir === false) {
+            return null;
+        }
+        $fullPath = realpath($backupDir . DIRECTORY_SEPARATOR . $cleanName);
+        if ($fullPath === false || strpos($fullPath, $backupDir . DIRECTORY_SEPARATOR) !== 0 || !is_file($fullPath)) {
+            return null;
+        }
+        return $fullPath;
+    }
+
+    private function formatBytes(int $bytes): string
+    {
+        if ($bytes >= 1073741824) return number_format($bytes / 1073741824, 2) . ' GB';
+        if ($bytes >= 1048576) return number_format($bytes / 1048576, 2) . ' MB';
+        if ($bytes >= 1024) return number_format($bytes / 1024, 2) . ' KB';
+        return $bytes . ' B';
+    }
+
+    public function backupAndRestore()
+    {
+        $settingModel = new SettingModel();
         $backupDir = WRITEPATH . 'backups';
         if (!is_dir($backupDir)) {
             @mkdir($backupDir, 0755, true);
         }
-        return redirect()->to(base_url('admin/system/backups'))->with('success', 'Backup request queued in writable/backups.');
+
+        $backups = [];
+        $files = @scandir($backupDir) ?: [];
+        foreach ($files as $file) {
+            if ($file === '.' || $file === '..' || !preg_match('/\.(sql|gz|zip)$/i', $file)) {
+                continue;
+            }
+            $fullPath = $backupDir . DIRECTORY_SEPARATOR . $file;
+            if (is_file($fullPath)) {
+                $backups[] = [
+                    'name'      => $file,
+                    'size'      => $this->formatBytes((int) @filesize($fullPath)),
+                    'date'      => date('Y-m-d H:i:s', (int) @filemtime($fullPath)),
+                    'timestamp' => (int) @filemtime($fullPath),
+                ];
+            }
+        }
+
+        usort($backups, static fn($a, $b) => $b['timestamp'] <=> $a['timestamp']);
+
+        return view('admin/system/backups', [
+            'page_title'  => 'Database Backup & Restore',
+            'site_name'   => $settingModel->getSetting('website_name', 'NUR-LAB ECOM'),
+            'backups'     => $backups,
+            'permissions' => [
+                'backups' => is_dir($backupDir) && is_writable($backupDir),
+                'uploads' => is_dir(FCPATH . 'uploads') && is_writable(FCPATH . 'uploads'),
+                'cache'   => is_dir(WRITEPATH . 'cache') && is_writable(WRITEPATH . 'cache'),
+            ],
+        ]);
+    }
+
+    public function createSystemBackup()
+    {
+        $backupDir = WRITEPATH . 'backups';
+        if (!is_dir($backupDir) && !@mkdir($backupDir, 0755, true)) {
+            return redirect()->to(base_url('admin/system/backups'))
+                ->with('error', 'Failed to create writable/backups directory.');
+        }
+
+        if (!is_file($backupDir . DIRECTORY_SEPARATOR . '.htaccess')) {
+            @file_put_contents($backupDir . DIRECTORY_SEPARATOR . '.htaccess', "Deny from all\n");
+        }
+
+        $timestamp = date('Y_m_d_His');
+        $sqlFile = $backupDir . DIRECTORY_SEPARATOR . "db_backup_{$timestamp}.sql";
+
+        try {
+            @set_time_limit(300);
+            $fh = fopen($sqlFile, 'wb');
+            if ($fh === false) {
+                throw new \RuntimeException('Could not open backup file for writing.');
+            }
+
+            fwrite($fh, "-- Database Backup generated at " . date('Y-m-d H:i:s') . "\n");
+            fwrite($fh, "SET FOREIGN_KEY_CHECKS=0;\n\n");
+
+            $tables = $this->db->listTables();
+            foreach ($tables as $table) {
+                $safeTable = str_replace('`', '``', $table);
+                fwrite($fh, "DROP TABLE IF EXISTS `{$safeTable}`;\n");
+
+                try {
+                    $createRow = $this->db->query("SHOW CREATE TABLE `{$safeTable}`")->getRowArray();
+                    if ($createRow) {
+                        $createSql = $createRow['Create Table'] ?? (array_values($createRow)[1] ?? '');
+                        if ($createSql !== '') {
+                            fwrite($fh, $createSql . ";\n\n");
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    // Driver does not support SHOW CREATE TABLE
+                }
+
+                $rows = $this->db->table($table)->get()->getResultArray();
+                if (!empty($rows)) {
+                    $columns = array_map(static fn($col) => '`' . str_replace('`', '``', (string) $col) . '`', array_keys($rows[0]));
+                    $colSql = implode(', ', $columns);
+                    foreach (array_chunk($rows, 100) as $chunk) {
+                        $valuesList = [];
+                        foreach ($chunk as $row) {
+                            $vals = [];
+                            foreach ($row as $val) {
+                                $vals[] = $val === null ? 'NULL' : $this->db->escape($val);
+                            }
+                            $valuesList[] = '(' . implode(', ', $vals) . ')';
+                        }
+                        fwrite($fh, "INSERT INTO `{$safeTable}` ({$colSql}) VALUES " . implode(",\n", $valuesList) . ";\n");
+                    }
+                    fwrite($fh, "\n");
+                }
+            }
+
+            fwrite($fh, "SET FOREIGN_KEY_CHECKS=1;\n");
+            fclose($fh);
+
+            $finalName = basename($sqlFile);
+            if (function_exists('gzopen')) {
+                $gzFile = $sqlFile . '.gz';
+                $gz = gzopen($gzFile, 'wb9');
+                $src = fopen($sqlFile, 'rb');
+                if ($gz !== false && $src !== false) {
+                    while (!feof($src)) {
+                        gzwrite($gz, (string) fread($src, 65536));
+                    }
+                    fclose($src);
+                    gzclose($gz);
+                    @unlink($sqlFile);
+                    $finalName = basename($gzFile);
+                }
+            }
+
+            if ($this->request->getPost('include_uploads') && class_exists('ZipArchive')) {
+                $uploadsDir = realpath(FCPATH . 'uploads');
+                if ($uploadsDir !== false && is_dir($uploadsDir)) {
+                    $zipPath = $backupDir . DIRECTORY_SEPARATOR . "uploads_backup_{$timestamp}.zip";
+                    $zip = new \ZipArchive();
+                    if ($zip->open($zipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) === true) {
+                        $it = new \RecursiveIteratorIterator(
+                            new \RecursiveDirectoryIterator($uploadsDir, \FilesystemIterator::SKIP_DOTS)
+                        );
+                        foreach ($it as $fileInfo) {
+                            if ($fileInfo->isFile()) {
+                                $rel = substr($fileInfo->getRealPath(), strlen($uploadsDir) + 1);
+                                $zip->addFile($fileInfo->getRealPath(), str_replace('\\', '/', $rel));
+                            }
+                        }
+                        $zip->close();
+                    }
+                }
+            }
+
+            return redirect()->to(base_url('admin/system/backups'))
+                ->with('success', "Backup created successfully: {$finalName}");
+        } catch (\Throwable $e) {
+            if (is_file($sqlFile)) {
+                @unlink($sqlFile);
+            }
+            return redirect()->to(base_url('admin/system/backups'))
+                ->with('error', 'Backup failed: ' . $e->getMessage());
+        }
+    }
+
+    public function downloadSystemBackup($filename)
+    {
+        $fullPath = $this->resolveBackupFilePath((string) $filename);
+        if ($fullPath === null) {
+            return redirect()->to(base_url('admin/system/backups'))
+                ->with('error', 'Backup file not found.');
+        }
+
+        return $this->response->download($fullPath, null);
+    }
+
+    public function deleteSystemBackup($filename)
+    {
+        $fullPath = $this->resolveBackupFilePath((string) $filename);
+        if ($fullPath === null) {
+            return redirect()->to(base_url('admin/system/backups'))
+                ->with('error', 'Backup file not found.');
+        }
+
+        if (@unlink($fullPath)) {
+            return redirect()->to(base_url('admin/system/backups'))
+                ->with('success', 'Backup deleted successfully.');
+        }
+
+        return redirect()->to(base_url('admin/system/backups'))
+            ->with('error', 'Could not delete backup file. Please check file permissions.');
     }
 
     public function clearCache()

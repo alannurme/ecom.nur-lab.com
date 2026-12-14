@@ -236,6 +236,8 @@ $routes->group('admin', static function ($routes) {
     $routes->get('system/server-status', 'Admin::serverStatus');
     $routes->get('system/backups', 'Admin::backupAndRestore');
     $routes->post('system/backup/create', 'Admin::createSystemBackup');
+    $routes->get('system/backup/download/(:segment)', 'Admin::downloadSystemBackup/$1');
+    $routes->post('system/backup/delete/(:segment)', 'Admin::deleteSystemBackup/$1');
 
     $routes->get('pos', 'Admin::pos');
     $routes->post('pos/order', 'Admin::storePosOrder');

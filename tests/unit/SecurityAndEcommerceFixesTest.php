@@ -131,6 +131,28 @@ final class SecurityAndEcommerceFixesTest extends CIUnitTestCase
         $this->assertNull($filter->before($request));
     }
 
+    public function testBackupPathTraversalIsBlockedAndValidBackupsWork(): void
+    {
+        $backupDir = WRITEPATH . 'backups';
+        if (!is_dir($backupDir)) {
+            @mkdir($backupDir, 0755, true);
+        }
+
+        $tempBackup = $backupDir . DIRECTORY_SEPARATOR . 'phpunit_test_backup.sql.gz';
+        file_put_contents($tempBackup, 'test-backup-data');
+
+        $admin = new \App\Controllers\Admin();
+        $ref = new ReflectionMethod($admin, 'resolveBackupFilePath');
+        $ref->setAccessible(true);
+
+        $this->assertNull($ref->invoke($admin, '../.env'));
+        $this->assertNull($ref->invoke($admin, '..\\..\\index.php'));
+        $this->assertNull($ref->invoke($admin, 'shell.php'));
+        $this->assertNotNull($ref->invoke($admin, 'phpunit_test_backup.sql.gz'));
+
+        @unlink($tempBackup);
+    }
+
     public function testAllControllerClassesAndRoutedMethodsExist(): void
     {
         $routesSource = file_get_contents(APPPATH . 'Config/Routes.php');
