@@ -517,19 +517,28 @@
                     <h1 class="product-main-title mb-3"><?= esc($product['name']) ?></h1>
 
                     <!-- Rating & Stock Status -->
+                    <?php
+                        $stockCount = (int) ($product['current_stock'] ?? 0);
+                        $dispRating = number_format((float) ($avg_rating ?? 0), 1);
+                        $dispReviewCount = (int) ($review_count ?? 0);
+                    ?>
                     <div class="d-flex align-items-center gap-4 mb-4">
                         <div class="text-warning fs-14">
-                            <i class="las la-star"></i>
-                            <i class="las la-star"></i>
-                            <i class="las la-star"></i>
-                            <i class="las la-star"></i>
-                            <i class="las la-star-half-alt"></i>
-                            <span class="text-dark fw-700 ml-1">4.8</span>
-                            <span class="text-muted fs-12">(24 reviews)</span>
+                            <?php for ($s = 1; $s <= 5; $s++): ?>
+                                <i class="las <?= $s <= round((float) ($avg_rating ?? 0)) ? 'la-star' : 'la-star-o' ?>"></i>
+                            <?php endfor; ?>
+                            <span class="text-dark fw-700 ml-1"><?= $dispRating ?></span>
+                            <span class="text-muted fs-12">(<?= $dispReviewCount ?> reviews)</span>
                         </div>
-                        <span class="text-success fw-700 fs-14">
-                            <i class="las la-check-circle mr-1"></i>In Stock
-                        </span>
+                        <?php if ($stockCount > 0): ?>
+                            <span class="text-success fw-700 fs-14">
+                                <i class="las la-check-circle mr-1"></i>In Stock (<?= $stockCount ?>)
+                            </span>
+                        <?php else: ?>
+                            <span class="text-danger fw-700 fs-14">
+                                <i class="las la-times-circle mr-1"></i>Out of Stock
+                            </span>
+                        <?php endif; ?>
                     </div>
 
                     <!-- Price Box Card -->
@@ -583,9 +592,9 @@
                         <div class="p-3 mb-4 rounded-lg bg-warning-soft border border-warning" style="background: #fffbeb;">
                             <label class="fw-700 text-dark fs-14 mb-2"><i class="las la-gavel mr-1"></i> Place Your Bid Amount:</label>
                             <div class="input-group">
-                                <input type="number" class="form-control form-control-lg font-weight-bold" placeholder="Enter bid amount (Min ৳<?= number_format((float)$product['unit_price'] + 1, 2) ?>)" min="<?= (float)$product['unit_price'] + 1 ?>">
+                                <input type="number" id="auctionBidInput" class="form-control form-control-lg font-weight-bold" placeholder="Enter bid amount (Min ৳<?= number_format((float)$product['unit_price'] + 1, 2) ?>)" min="<?= (float)$product['unit_price'] + 1 ?>">
                                 <div class="input-group-append">
-                                    <button class="btn btn-warning text-white fw-700 px-4" style="background:#d97706; border:none;" onclick="alert('Bid placed successfully!')">Submit Bid</button>
+                                    <button type="button" class="btn btn-warning text-white fw-700 px-4" style="background:#d97706; border:none;" onclick="submitAuctionBid(<?= (int) $product['id'] ?>)">Submit Bid</button>
                                 </div>
                             </div>
                         </div>
@@ -654,13 +663,19 @@
                         <a class="nav-link" id="spec-tab" data-toggle="tab" href="#spec-pane" role="tab">Specifications</a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link" id="review-tab" data-toggle="tab" href="#review-pane" role="tab">Customer Reviews (24)</a>
+                        <a class="nav-link" id="review-tab" data-toggle="tab" href="#review-pane" role="tab">Customer Reviews (<?= (int) ($review_count ?? 0) ?>)</a>
                     </li>
                 </ul>
                 <div class="tab-content" id="productTabContent">
                     <div class="tab-pane fade show active" id="desc-pane" role="tabpanel">
                         <div class="fs-15 leading-relaxed text-dark">
-                            <?= !empty($product['description']) ? $product['description'] : '<p class="text-muted">No detailed description available for this product.</p>' ?>
+                            <?php
+                            $rawDesc = $product['description'] ?? '';
+                            $safeDesc = preg_replace('#<(script|iframe|object|embed|style|form)\b[^>]*>.*?</\1>#is', '', (string) $rawDesc);
+                            $safeDesc = preg_replace('/\son\w+\s*=\s*(["\']).*?\1/is', '', (string) $safeDesc);
+                            $safeDesc = preg_replace('/javascript\s*:/i', '', (string) $safeDesc);
+                            ?>
+                            <?= !empty($safeDesc) ? $safeDesc : '<p class="text-muted">No detailed description available for this product.</p>' ?>
                         </div>
                     </div>
                     <div class="tab-pane fade" id="spec-pane" role="tabpanel">
@@ -694,10 +709,29 @@
                         </table>
                     </div>
                     <div class="tab-pane fade" id="review-pane" role="tabpanel">
-                        <div class="p-3 bg-light rounded text-center">
-                            <h5 class="fw-700 text-dark">Customer Reviews & Ratings</h5>
-                            <p class="text-muted">All reviews are verified from authentic buyers.</p>
-                        </div>
+                        <?php if (!empty($reviews)): ?>
+                            <div class="list-group list-group-flush">
+                                <?php foreach ($reviews as $rev): ?>
+                                    <div class="list-group-item px-0 py-3">
+                                        <div class="d-flex justify-content-between align-items-center mb-1">
+                                            <strong class="text-dark"><?= esc($rev['user_name'] ?? $rev['custom_reviewer_name'] ?? 'Verified Buyer') ?></strong>
+                                            <span class="text-warning fs-13">
+                                                <?php for ($r = 1; $r <= 5; $r++): ?>
+                                                    <i class="las <?= $r <= (int) ($rev['rating'] ?? 0) ? 'la-star' : 'la-star-o' ?>"></i>
+                                                <?php endfor; ?>
+                                            </span>
+                                        </div>
+                                        <p class="text-secondary fs-14 mb-1"><?= esc($rev['comment'] ?? '') ?></p>
+                                        <small class="text-muted"><?= esc($rev['created_at'] ?? '') ?></small>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php else: ?>
+                            <div class="p-3 bg-light rounded text-center">
+                                <h5 class="fw-700 text-dark">No Reviews Yet</h5>
+                                <p class="text-muted mb-0">Be the first to review this product.</p>
+                            </div>
+                        <?php endif; ?>
                     </div>
                 </div>
             </div>
@@ -766,11 +800,38 @@ function updateQty(delta) {
     qtyInput.value = current;
 }
 
+function submitAuctionBid(productId) {
+    const bidInput = document.getElementById('auctionBidInput');
+    const amount = bidInput ? parseFloat(bidInput.value) : 0;
+    if (!amount || amount <= 0) {
+        alert('Please enter a valid bid amount.');
+        return;
+    }
+    const formData = new FormData();
+    formData.append('<?= csrf_token() ?>', '<?= csrf_hash() ?>');
+    formData.append('product_id', productId);
+    formData.append('amount', amount);
+
+    fetch('<?= base_url('product/bid') ?>', {
+        method: 'POST',
+        body: formData
+    })
+    .then(r => r.json())
+    .then(data => {
+        alert(data.message || 'Bid processed.');
+        if (data.status === 'success') {
+            location.reload();
+        }
+    })
+    .catch(() => alert('Could not submit bid. Please try again.'));
+}
+
 function handleAddToCart(productId, isBuyNow) {
     const qtyInput = document.getElementById('productQtyInput');
     const quantity = qtyInput ? (parseInt(qtyInput.value) || 1) : 1;
 
     const formData = new FormData();
+    formData.append('<?= csrf_token() ?>', '<?= csrf_hash() ?>');
     formData.append('product_id', productId);
     formData.append('quantity', quantity);
 
@@ -792,6 +853,11 @@ function handleAddToCart(productId, isBuyNow) {
                 document.querySelectorAll('.cart-count').forEach(el => el.innerText = data.cart_count);
                 if (data.cart_total) {
                     document.querySelectorAll('.cart-total').forEach(el => el.innerText = data.cart_total);
+                }
+                if (data.cart_html) {
+                    document.querySelectorAll('.cart-items-list').forEach(el => el.innerHTML = data.cart_html);
+                    const footerBox = document.getElementById('cart-footer-box');
+                    if (footerBox) footerBox.classList.remove('d-none');
                 }
             }
         } else {

@@ -8,6 +8,9 @@ $headerSiteFavicon = $settingModel->getSetting('site_favicon', 'assets/img/logo.
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="<?= csrf_hash() ?>">
+    <meta name="app-url" content="<?= base_url() ?>">
+    <meta name="file-base-url" content="<?= base_url() ?>">
     <title><?= esc($site_name ?? 'NUR-LAB ECOM') ?> | Online Shopping in Bangladesh</title>
     
     <!-- Favicon -->
@@ -232,18 +235,10 @@ $headerSiteFavicon = $settingModel->getSetting('site_favicon', 'assets/img/logo.
                         <?php
                         $session = session();
                         $userSession = $session->get('user');
-
-                        // Fallback: If no session object exists, auto-detect active admin user from db
-                        if (empty($userSession) && !$session->get('user_id')) {
-                            $dbTemp = \Config\Database::connect();
-                            $adminRow = $dbTemp->table('users')->where('user_type', 'admin')->get()->getRowArray();
-                            if (!empty($adminRow)) {
-                                $userSession = $adminRow;
-                            }
-                        }
-
-                        $isLoggedIn = !empty($userSession) || $session->get('logged_in') || $session->get('user_id') || $session->get('admin_logged_in');
-                        $userName = !empty($userSession['name']) ? $userSession['name'] : ($session->get('user_name') ?? $session->get('name') ?? ($isLoggedIn ? 'Admin' : 'Login'));
+                        $sellerSession = $session->get('seller');
+                        $isLoggedIn = is_array($userSession) && !empty($userSession['id']);
+                        $isAdmin = $isLoggedIn && (($userSession['user_type'] ?? '') === 'admin');
+                        $userName = $isLoggedIn ? ($userSession['name'] ?? 'Account') : 'Login';
                         ?>
                         <div class="dropdown">
                             <a href="javascript:void(0);" class="d-flex align-items-center text-decoration-none text-dark" data-toggle="dropdown">
@@ -255,10 +250,12 @@ $headerSiteFavicon = $settingModel->getSetting('site_favicon', 'assets/img/logo.
                             <div class="dropdown-menu dropdown-menu-right shadow-lg border-0 rounded-2 py-2 mt-2">
                                 <?php if ($isLoggedIn): ?>
                                     <a href="<?= base_url('user/dashboard') ?>" class="dropdown-item py-2"><i class="las la-user mr-2 text-primary"></i> My Account</a>
-                                    <a href="<?= base_url('admin') ?>" class="dropdown-item py-2"><i class="las la-cog mr-2 text-warning"></i> Admin Panel</a>
-                                    <a href="<?= base_url('seller/login') ?>" class="dropdown-item py-2"><i class="las la-store mr-2 text-success"></i> Seller Panel</a>
+                                    <?php if ($isAdmin): ?>
+                                        <a href="<?= base_url('admin') ?>" class="dropdown-item py-2"><i class="las la-cog mr-2 text-warning"></i> Admin Panel</a>
+                                    <?php endif; ?>
+                                    <a href="<?= base_url(!empty($sellerSession['id']) ? 'seller/dashboard' : 'seller/login') ?>" class="dropdown-item py-2"><i class="las la-store mr-2 text-success"></i> Seller Panel</a>
                                     <div class="dropdown-divider"></div>
-                                    <a href="<?= base_url('logout') ?>" class="dropdown-item py-2 text-danger"><i class="las la-sign-out-alt mr-2"></i> Logout</a>
+                                    <a href="<?= base_url('user/logout') ?>" class="dropdown-item py-2 text-danger"><i class="las la-sign-out-alt mr-2"></i> Logout</a>
                                 <?php else: ?>
                                     <a href="<?= base_url('user/login') ?>" class="dropdown-item py-2 text-primary"><i class="las la-sign-in-alt mr-2"></i> Login</a>
                                     <a href="<?= base_url('user/register') ?>" class="dropdown-item py-2 text-success"><i class="las la-user-plus mr-2"></i> Registration</a>

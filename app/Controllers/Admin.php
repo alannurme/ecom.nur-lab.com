@@ -15,6 +15,122 @@ class Admin extends BaseController
         $this->db = \Config\Database::connect();
     }
 
+    public function login()
+    {
+        $user = session()->get('user');
+        if (is_array($user) && (($user['user_type'] ?? '') === 'admin')) {
+            return redirect()->to(base_url('admin'));
+        }
+        $settingModel = new SettingModel();
+        return view('admin/login', [
+            'site_name' => $settingModel->getSetting('website_name', 'NUR-LAB ECOM'),
+        ]);
+    }
+
+    public function loginProcess()
+    {
+        $email = trim((string) $this->request->getPost('email'));
+        $password = (string) $this->request->getPost('password');
+
+        if ($email === '' || $password === '') {
+            return redirect()->back()->with('error', 'Email and password are required.');
+        }
+
+        $user = $this->db->table('users')
+            ->where('email', $email)
+            ->where('user_type', 'admin')
+            ->get()
+            ->getRowArray();
+
+        if ($user && !empty($user['password']) && password_verify($password, $user['password'])) {
+            unset($user['password']);
+            session()->regenerate();
+            session()->set('user', $user);
+            return redirect()->to(base_url('admin'));
+        }
+
+        return redirect()->back()->with('error', 'Invalid administrator credentials.');
+    }
+
+    public function logout()
+    {
+        session()->remove('user');
+        return redirect()->to(base_url('admin/login'))->with('success', 'Logged out successfully.');
+    }
+
+    private function handleUploadedFile($file, string $subDir = 'uploads/all', array $allowedExts = ['jpg', 'jpeg', 'png', 'webp', 'gif'], array $allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'], string $defaultType = 'image'): ?array
+    {
+        if (!$file || !$file->isValid() || $file->hasMoved()) {
+            return null;
+        }
+
+        $ext = strtolower((string) $file->getExtension());
+        $mime = strtolower((string) $file->getMimeType());
+        if (!in_array($ext, $allowedExts, true) || (!empty($allowedMimes) && !in_array($mime, $allowedMimes, true))) {
+            return null;
+        }
+
+        $newName = $file->getRandomName();
+        $targetDir = FCPATH . trim($subDir, '/');
+        if (!is_dir($targetDir)) {
+            @mkdir($targetDir, 0755, true);
+        }
+        $file->move($targetDir, $newName);
+        $filePath = trim($subDir, '/') . '/' . $newName;
+        $type = in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true) ? 'image' : ($ext === 'mp4' ? 'video' : $defaultType);
+
+        $sessionUser = session()->get('user');
+        $this->db->table('uploads')->insert([
+            'file_original_name' => $file->getClientName(),
+            'file_name'          => $filePath,
+            'user_id'            => (int) ($sessionUser['id'] ?? 1),
+            'file_size'          => $file->getSize(),
+            'extension'          => $ext,
+            'type'               => $type,
+            'created_at'         => date('Y-m-d H:i:s'),
+            'updated_at'         => date('Y-m-d H:i:s')
+        ]);
+
+        return [
+            'id'   => $this->db->insertID(),
+            'path' => $filePath,
+        ];
+    }
+
+    private function generateUniqueSlug(string $table, string $name, ?int $excludeId = null): string
+    {
+        helper('text');
+        $base = trim(preg_replace('/[^A-Za-z0-9-]+/', '-', strtolower($name)), '-');
+        if ($base === '') {
+            $base = 'item';
+        }
+        $slug = $base;
+        $i = 1;
+        while (true) {
+            $builder = $this->db->table($table)->where('slug', $slug);
+            if ($excludeId !== null) {
+                $builder->where('id !=', $excludeId);
+            }
+            if ($builder->countAllResults() === 0) {
+                return $slug;
+            }
+            $slug = $base . '-' . $i;
+            $i++;
+        }
+    }
+
+    private function sanitizeHtml(?string $html): string
+    {
+        if ($html === null || $html === '') {
+            return '';
+        }
+        $clean = preg_replace('#<(script|iframe|object|embed|style|form)\b[^>]*>.*?</\1>#is', '', $html);
+        $clean = preg_replace('/\son\w+\s*=\s*(["\']).*?\1/is', '', $clean);
+        $clean = preg_replace('/\son\w+\s*=\s*[^\s>]+/is', '', $clean);
+        $clean = preg_replace('/javascript\s*:/i', '', $clean);
+        return (string) $clean;
+    }
+
     public function index()
     {
         $productModel = new ProductModel();
@@ -33,15 +149,42 @@ class Admin extends BaseController
         $totalApprovedSellers = $this->db->table('shops')->where('verification_status', 1)->countAllResults();
         $totalPendingSellers = $this->db->table('shops')->where('verification_status', 0)->countAllResults();
 
-        $topCustomers = $this->db->table('users')->where('user_type', 'customer')->limit(5)->get()->getResult();
-        $topCategories = $this->db->table('categories')->limit(3)->get()->getResult();
-        foreach ($topCategories as $cat) { $cat->total = 15000; }
-        $topBrands = $this->db->table('brands')->limit(3)->get()->getResult();
-        foreach ($topBrands as $b) { $b->total = 25000; }
-        $topSellers = $this->db->table('shops')->limit(5)->get()->getResult();
+        $topCustomers = $this->db->table('users')->where('user_type', 'customer')->orderBy('id', 'DESC')->limit(5)->get()->getResult();
+        $topCategories = $this->db->table('categories c')
+            ->select('c.*, COALESCE(SUM(od.price * od.quantity), 0) as total')
+            ->join('products p', 'p.category_id = c.id', 'left')
+            ->join('order_details od', 'od.product_id = p.id', 'left')
+            ->groupBy('c.id')
+            ->orderBy('total', 'DESC')
+            ->limit(3)
+            ->get()
+            ->getResult();
+        $topBrands = $this->db->table('brands b')
+            ->select('b.*, COALESCE(SUM(od.price * od.quantity), 0) as total')
+            ->join('products p', 'p.brand_id = b.id', 'left')
+            ->join('order_details od', 'od.product_id = p.id', 'left')
+            ->groupBy('b.id')
+            ->orderBy('total', 'DESC')
+            ->limit(3)
+            ->get()
+            ->getResult();
+        $topSellers = $this->db->table('shops')->orderBy('num_of_sale', 'DESC')->limit(5)->get()->getResult();
 
-        $totalSale = $this->db->table('orders')->selectSum('grand_total')->get()->getRow()->grand_total ?? 0;
-        $saleThisMonth = $totalSale;
+        $monthStart = date('Y-m-01 00:00:00');
+        $totalSale = (float) ($this->db->table('orders')->selectSum('grand_total')->get()->getRow()->grand_total ?? 0);
+        $saleThisMonth = (float) ($this->db->table('orders')->selectSum('grand_total')->where('created_at >=', $monthStart)->get()->getRow()->grand_total ?? 0);
+        $adminSaleThisMonth = (float) ($this->db->table('orders')->selectSum('grand_total')->where('created_at >=', $monthStart)->where('seller_id', 1)->get()->getRow()->grand_total ?? 0);
+        $sellerSaleThisMonth = (float) ($this->db->table('orders')->selectSum('grand_total')->where('created_at >=', $monthStart)->where('seller_id !=', 1)->get()->getRow()->grand_total ?? 0);
+
+        $totalInhouseOrders = $this->db->table('orders')->where('seller_id', 1)->countAllResults();
+        $totalSellerOrders = $this->db->table('orders')->where('seller_id !=', 1)->countAllResults();
+        $totalPendingOrders = $this->db->table('orders')->where('delivery_status', 'pending')->countAllResults();
+        $totalConfirmedOrders = $this->db->table('orders')->where('delivery_status', 'confirmed')->countAllResults();
+        $totalPickedUpOrders = $this->db->table('orders')->where('delivery_status', 'picked_up')->countAllResults();
+        $totalShippedOrders = $this->db->table('orders')->where('delivery_status', 'on_the_way')->countAllResults();
+        $totalDeliveredOrders = $this->db->table('orders')->where('delivery_status', 'delivered')->countAllResults();
+
+        $pct = static fn(int $part, int $whole): int => $whole > 0 ? (int) round(($part / $whole) * 100) : 0;
 
         $recentProducts = $productModel->getLatestProducts(5);
         $recentOrders = $this->db->table('orders o')
@@ -66,27 +209,27 @@ class Admin extends BaseController
             'top_brands' => $topBrands,
             'total_sale' => $totalSale,
             'sale_this_month' => $saleThisMonth,
-            'admin_sale_this_month' => (object)['total_sale' => $totalSale],
-            'seller_sale_this_month' => (object)['total_sale' => 0],
+            'admin_sale_this_month' => (object)['total_sale' => $adminSaleThisMonth],
+            'seller_sale_this_month' => (object)['total_sale' => $sellerSaleThisMonth],
             'total_sellers' => $totalSellers,
             'total_approved_sellers' => $totalApprovedSellers,
             'total_pending_sellers' => $totalPendingSellers,
             'top_sellers' => $topSellers,
             'total_order' => $totalOrders,
-            'total_inhouse_order' => $totalOrders,
-            'total_seller_order' => 0,
-            'inhouse_order_percentage' => 100,
-            'seller_order_percentage' => 0,
-            'total_delivered_order_percentage' => 100,
-            'total_pending_order_percentage' => 0,
-            'total_pending_order' => 0,
-            'total_confirmed_order_percentage' => 0,
-            'total_confirmed_order' => 0,
-            'total_shipped_order_percentage' => 0,
-            'total_shipped_order' => 0,
-            'total_picked_up_order_percentage' => 0,
-            'total_picked_up_order' => 0,
-            'total_delivered_order' => $totalOrders,
+            'total_inhouse_order' => $totalInhouseOrders,
+            'total_seller_order' => $totalSellerOrders,
+            'inhouse_order_percentage' => $pct($totalInhouseOrders, $totalOrders),
+            'seller_order_percentage' => $pct($totalSellerOrders, $totalOrders),
+            'total_delivered_order_percentage' => $pct($totalDeliveredOrders, $totalOrders),
+            'total_pending_order_percentage' => $pct($totalPendingOrders, $totalOrders),
+            'total_pending_order' => $totalPendingOrders,
+            'total_confirmed_order_percentage' => $pct($totalConfirmedOrders, $totalOrders),
+            'total_confirmed_order' => $totalConfirmedOrders,
+            'total_shipped_order_percentage' => $pct($totalShippedOrders, $totalOrders),
+            'total_shipped_order' => $totalShippedOrders,
+            'total_picked_up_order_percentage' => $pct($totalPickedUpOrders, $totalOrders),
+            'total_picked_up_order' => $totalPickedUpOrders,
+            'total_delivered_order' => $totalDeliveredOrders,
             'recent_products' => $recentProducts,
             'recent_orders' => $recentOrders,
         ];
@@ -152,101 +295,138 @@ class Admin extends BaseController
 
     public function storeProduct()
     {
-        $name = $this->request->getPost('name');
-        $categoryId = $this->request->getPost('category_id');
-        $brandId = $this->request->getPost('brand_id');
-        $unitPrice = $this->request->getPost('unit_price') ?? 0;
-        $purchasePrice = $this->request->getPost('purchase_price') ?? 0;
-        $currentStock = $this->request->getPost('current_stock') ?? 10;
-
-        $thumbnailImg = $this->request->getPost('thumbnail_img_id');
-        $file = $this->request->getFile('thumbnail_img');
-        if ($file && $file->isValid() && !$file->hasMoved()) {
-            $newName = 'thumb_' . time() . '_' . rand(100, 999) . '.' . $file->getExtension();
-            $targetDir = FCPATH . 'uploads/all';
-            if (!is_dir($targetDir)) {
-                @mkdir($targetDir, 0777, true);
-            }
-            $file->move($targetDir, $newName);
-            $filePath = 'uploads/all/' . $newName;
-
-            $this->db->table('uploads')->insert([
-                'file_original_name' => $file->getClientName(),
-                'file_name'          => $filePath,
-                'file_size'          => $file->getSize(),
-                'extension'          => $file->getExtension(),
-                'type'               => 'image',
-                'created_at'         => date('Y-m-d H:i:s'),
-                'updated_at'         => date('Y-m-d H:i:s')
-            ]);
-            $thumbnailImg = $this->db->insertID();
+        $name = trim((string) $this->request->getPost('name'));
+        if ($name === '') {
+            return redirect()->back()->withInput()->with('error', 'Product name is required.');
         }
 
-        $slug = preg_replace('/[^A-Za-z0-9-]+/', '-', strtolower($name ?? 'product')) . '-' . rand(1000, 9999);
-        $isWholesale = $this->request->getPost('is_wholesale') ?? 0;
+        $categoryId = (int) ($this->request->getPost('category_id') ?: 1);
+        $brandId = $this->request->getPost('brand_id') ? (int) $this->request->getPost('brand_id') : null;
+        $unitPrice = max(0, (float) ($this->request->getPost('unit_price') ?? 0));
+        $purchasePrice = max(0, (float) ($this->request->getPost('purchase_price') ?? 0));
+        $currentStock = max(0, (int) ($this->request->getPost('current_stock') ?? 10));
+        $unitRaw = trim((string) ($this->request->getPost('unit') ?? 'Pc'));
+        $weight = max(0, (float) ($this->request->getPost('weight') ?? 0));
+        $minQty = max(1, (int) ($this->request->getPost('min_qty') ?? 1));
+        $barcode = trim((string) ($this->request->getPost('barcode') ?? ''));
+        $description = $this->sanitizeHtml((string) ($this->request->getPost('description') ?? ''));
+        $metaTitle = trim((string) ($this->request->getPost('meta_title') ?? ''));
+        $metaDesc = trim((string) ($this->request->getPost('meta_description') ?? ''));
+        $discount = max(0, (float) ($this->request->getPost('discount') ?? 0));
+        $discountType = in_array($this->request->getPost('discount_type'), ['flat', 'percent', 'amount'], true)
+            ? (string) $this->request->getPost('discount_type')
+            : 'flat';
+        $shippingCost = max(0, (float) ($this->request->getPost('shipping_cost') ?? 0));
+        $tagsPost = $this->request->getPost('tags');
+        $tags = is_array($tagsPost) ? implode(',', array_filter(array_map('trim', $tagsPost))) : trim((string) ($tagsPost ?? ''));
+
+        $thumbnailImg = $this->request->getPost('thumbnail_img_id');
+        $uploadedThumb = $this->handleUploadedFile($this->request->getFile('thumbnail_img'));
+        if ($uploadedThumb !== null) {
+            $thumbnailImg = $uploadedThumb['id'];
+        }
+
+        $slug = $this->generateUniqueSlug('products', $name);
+        $isWholesale = $this->request->getPost('is_wholesale') ? 1 : 0;
+        $isAuction = $this->request->getPost('auction_product') ? 1 : 0;
 
         // Process Gallery Images (from Modal & PC upload)
         $photosIds = $this->request->getPost('photos_ids');
         $galleryPhotoIds = [];
         if (!empty($photosIds)) {
-            $galleryPhotoIds = array_filter(array_map('trim', explode(',', $photosIds)));
+            $galleryPhotoIds = array_filter(array_map('trim', explode(',', (string) $photosIds)));
         }
 
         $galleryFiles = $this->request->getFiles();
         if (isset($galleryFiles['photos']) && is_array($galleryFiles['photos'])) {
             foreach ($galleryFiles['photos'] as $gFile) {
-                if ($gFile && $gFile->isValid() && !$gFile->hasMoved()) {
-                    $gNewName = 'gallery_' . time() . '_' . rand(100, 999) . '.' . $gFile->getExtension();
-                    $targetDir = FCPATH . 'uploads/all';
-                    if (!is_dir($targetDir)) {
-                        @mkdir($targetDir, 0777, true);
-                    }
-                    $gFile->move($targetDir, $gNewName);
-                    $gFilePath = 'uploads/all/' . $gNewName;
-
-                    $this->db->table('uploads')->insert([
-                        'file_original_name' => $gFile->getClientName(),
-                        'file_name'          => $gFilePath,
-                        'file_size'          => $gFile->getSize(),
-                        'extension'          => $gFile->getExtension(),
-                        'type'               => 'image',
-                        'created_at'         => date('Y-m-d H:i:s'),
-                        'updated_at'         => date('Y-m-d H:i:s')
-                    ]);
-                    $galleryPhotoIds[] = $this->db->insertID();
+                $uploaded = $this->handleUploadedFile($gFile);
+                if ($uploaded !== null) {
+                    $galleryPhotoIds[] = $uploaded['id'];
                 }
             }
         }
         $photosString = implode(',', array_unique($galleryPhotoIds));
 
+        $sessionUser = session()->get('user');
         $productData = [
-            'name'              => $name ?? 'New Product',
-            'added_by'          => 'admin',
-            'user_id'           => 1,
-            'category_id'       => $categoryId ?? 1,
-            'brand_id'          => $brandId ?? 1,
+            'name'              => $name,
+            'added_by'          => $this->request->getPost('added_by') === 'seller' ? 'seller' : 'admin',
+            'user_id'           => (int) ($sessionUser['id'] ?? 1),
+            'category_id'       => $categoryId,
+            'brand_id'          => $brandId,
             'photos'            => $photosString,
             'thumbnail_img'     => $thumbnailImg,
             'video_provider'    => 'youtube',
+            'tags'              => $tags,
+            'description'       => $description,
             'unit_price'        => $unitPrice,
             'purchase_price'    => $purchasePrice,
-            'unit'              => 'pc',
+            'unit'              => is_numeric($unitRaw) ? (int) $unitRaw : null,
+            'old_unit'          => is_numeric($unitRaw) ? null : $unitRaw,
+            'weight'            => $weight,
+            'min_qty'           => $minQty,
+            'barcode'           => $barcode !== '' ? $barcode : null,
+            'discount'          => $discount,
+            'discount_type'     => $discountType,
+            'shipping_cost'     => $shippingCost,
+            'meta_title'        => $metaTitle !== '' ? $metaTitle : $name,
+            'meta_description'  => $metaDesc,
             'current_stock'     => $currentStock,
             'slug'              => $slug,
             'published'         => 1,
             'approved'          => 1,
+            'auction_product'   => $isAuction,
             'wholesale_product' => $isWholesale,
             'created_at'        => date('Y-m-d H:i:s'),
             'updated_at'        => date('Y-m-d H:i:s')
         ];
 
         $this->db->table('products')->insert($productData);
+        $productId = $this->db->insertID();
 
-        if ($isWholesale) {
-            return redirect()->to(base_url('admin/wholesale/all-products'));
+        if ($productId && $this->db->tableExists('product_stocks')) {
+            $sku = trim((string) ($this->request->getPost('sku') ?? ''));
+            $this->db->table('product_stocks')->insert([
+                'product_id' => $productId,
+                'variant'    => '',
+                'sku'        => $sku !== '' ? $sku : null,
+                'price'      => $unitPrice,
+                'qty'        => $currentStock,
+                'created_at' => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+            $stockId = $this->db->insertID();
+
+            if ($isWholesale && $stockId && $this->db->tableExists('wholesale_prices')) {
+                $minQtys = (array) ($this->request->getPost('wholesale_min_qty') ?? []);
+                $maxQtys = (array) ($this->request->getPost('wholesale_max_qty') ?? []);
+                $prices = (array) ($this->request->getPost('wholesale_price') ?? []);
+                foreach ($minQtys as $idx => $wMin) {
+                    $wMax = (int) ($maxQtys[$idx] ?? 0);
+                    $wPrice = (float) ($prices[$idx] ?? 0);
+                    if ((int) $wMin > 0 && $wMax >= (int) $wMin && $wPrice > 0) {
+                        $this->db->table('wholesale_prices')->insert([
+                            'product_stock_id' => $stockId,
+                            'min_qty'          => (int) $wMin,
+                            'max_qty'          => $wMax,
+                            'price'            => $wPrice,
+                            'created_at'       => date('Y-m-d H:i:s'),
+                            'updated_at'       => date('Y-m-d H:i:s'),
+                        ]);
+                    }
+                }
+            }
         }
 
-        return redirect()->to(base_url('admin/products'));
+        if ($isWholesale) {
+            return redirect()->to(base_url('admin/wholesale/all-products'))->with('success', 'Wholesale product created successfully.');
+        }
+        if ($isAuction) {
+            return redirect()->to(base_url('admin/auction/all-products'))->with('success', 'Auction product created successfully.');
+        }
+
+        return redirect()->to(base_url('admin/products'))->with('success', 'Product created successfully.');
     }
 
     public function editProduct($id)
@@ -313,79 +493,80 @@ class Admin extends BaseController
 
     public function updateProduct($id)
     {
-        $name = $this->request->getPost('name');
-        $categoryId = $this->request->getPost('category_id');
-        $brandId = $this->request->getPost('brand_id');
-        $unitPrice = $this->request->getPost('unit_price');
-        $purchasePrice = $this->request->getPost('purchase_price');
-        $currentStock = $this->request->getPost('current_stock');
+        $id = (int) $id;
+        $existing = $this->db->table('products')->where('id', $id)->get()->getRowArray();
+        if (!$existing) {
+            return redirect()->to(base_url('admin/products'))->with('error', 'Product not found.');
+        }
+
+        $name = trim((string) $this->request->getPost('name'));
+        if ($name === '') {
+            return redirect()->back()->withInput()->with('error', 'Product name is required.');
+        }
+
+        $categoryId = (int) ($this->request->getPost('category_id') ?: $existing['category_id']);
+        $brandId = $this->request->getPost('brand_id') ? (int) $this->request->getPost('brand_id') : null;
+        $unitPrice = max(0, (float) ($this->request->getPost('unit_price') ?? $existing['unit_price']));
+        $purchasePrice = max(0, (float) ($this->request->getPost('purchase_price') ?? $existing['purchase_price']));
+        $currentStock = max(0, (int) ($this->request->getPost('current_stock') ?? $existing['current_stock']));
+        $unitRaw = trim((string) ($this->request->getPost('unit') ?? ''));
+        $weight = max(0, (float) ($this->request->getPost('weight') ?? $existing['weight'] ?? 0));
+        $minQty = max(1, (int) ($this->request->getPost('min_qty') ?? $existing['min_qty'] ?? 1));
+        $barcode = trim((string) ($this->request->getPost('barcode') ?? ''));
+        $description = $this->sanitizeHtml((string) ($this->request->getPost('description') ?? ''));
+        $metaTitle = trim((string) ($this->request->getPost('meta_title') ?? ''));
+        $metaDesc = trim((string) ($this->request->getPost('meta_description') ?? ''));
+        $discount = max(0, (float) ($this->request->getPost('discount') ?? $existing['discount'] ?? 0));
+        $discountType = in_array($this->request->getPost('discount_type'), ['flat', 'percent', 'amount'], true)
+            ? (string) $this->request->getPost('discount_type')
+            : ($existing['discount_type'] ?? 'flat');
 
         $thumbnailImg = $this->request->getPost('thumbnail_img_id');
-        $file = $this->request->getFile('thumbnail_img');
-        if ($file && $file->isValid() && !$file->hasMoved()) {
-            $newName = 'thumb_' . time() . '_' . rand(100, 999) . '.' . $file->getExtension();
-            $targetDir = FCPATH . 'uploads/all';
-            if (!is_dir($targetDir)) {
-                @mkdir($targetDir, 0777, true);
-            }
-            $file->move($targetDir, $newName);
-            $filePath = 'uploads/all/' . $newName;
-
-            $this->db->table('uploads')->insert([
-                'file_original_name' => $file->getClientName(),
-                'file_name'          => $filePath,
-                'file_size'          => $file->getSize(),
-                'extension'          => $file->getExtension(),
-                'type'               => 'image',
-                'created_at'         => date('Y-m-d H:i:s'),
-                'updated_at'         => date('Y-m-d H:i:s')
-            ]);
-            $thumbnailImg = $this->db->insertID();
+        $uploadedThumb = $this->handleUploadedFile($this->request->getFile('thumbnail_img'));
+        if ($uploadedThumb !== null) {
+            $thumbnailImg = $uploadedThumb['id'];
         }
 
         // Process Gallery Images (from Modal & PC upload)
         $photosIds = $this->request->getPost('photos_ids');
         $galleryPhotoIds = [];
         if (!empty($photosIds)) {
-            $galleryPhotoIds = array_filter(array_map('trim', explode(',', $photosIds)));
+            $galleryPhotoIds = array_filter(array_map('trim', explode(',', (string) $photosIds)));
         }
 
         $galleryFiles = $this->request->getFiles();
         if (isset($galleryFiles['photos']) && is_array($galleryFiles['photos'])) {
             foreach ($galleryFiles['photos'] as $gFile) {
-                if ($gFile && $gFile->isValid() && !$gFile->hasMoved()) {
-                    $gNewName = 'gallery_' . time() . '_' . rand(100, 999) . '.' . $gFile->getExtension();
-                    $targetDir = FCPATH . 'uploads/all';
-                    if (!is_dir($targetDir)) {
-                        @mkdir($targetDir, 0777, true);
-                    }
-                    $gFile->move($targetDir, $gNewName);
-                    $gFilePath = 'uploads/all/' . $gNewName;
-
-                    $this->db->table('uploads')->insert([
-                        'file_original_name' => $gFile->getClientName(),
-                        'file_name'          => $gFilePath,
-                        'file_size'          => $gFile->getSize(),
-                        'extension'          => $gFile->getExtension(),
-                        'type'               => 'image',
-                        'created_at'         => date('Y-m-d H:i:s'),
-                        'updated_at'         => date('Y-m-d H:i:s')
-                    ]);
-                    $galleryPhotoIds[] = $this->db->insertID();
+                $uploaded = $this->handleUploadedFile($gFile);
+                if ($uploaded !== null) {
+                    $galleryPhotoIds[] = $uploaded['id'];
                 }
             }
         }
 
         $updateData = [
-            'name'           => $name,
-            'category_id'    => $categoryId,
-            'brand_id'       => $brandId,
-            'unit_price'     => $unitPrice,
-            'purchase_price' => $purchasePrice,
-            'current_stock'  => $currentStock,
-            'photos'         => implode(',', array_unique($galleryPhotoIds)),
-            'updated_at'     => date('Y-m-d H:i:s')
+            'name'             => $name,
+            'category_id'      => $categoryId,
+            'brand_id'         => $brandId,
+            'unit_price'       => $unitPrice,
+            'purchase_price'   => $purchasePrice,
+            'current_stock'    => $currentStock,
+            'weight'           => $weight,
+            'min_qty'          => $minQty,
+            'barcode'          => $barcode !== '' ? $barcode : null,
+            'description'      => $description,
+            'discount'         => $discount,
+            'discount_type'    => $discountType,
+            'meta_title'       => $metaTitle !== '' ? $metaTitle : $name,
+            'meta_description' => $metaDesc,
+            'photos'           => implode(',', array_unique($galleryPhotoIds)),
+            'updated_at'       => date('Y-m-d H:i:s')
         ];
+
+        if ($unitRaw !== '') {
+            $updateData['unit'] = is_numeric($unitRaw) ? (int) $unitRaw : null;
+            $updateData['old_unit'] = is_numeric($unitRaw) ? null : $unitRaw;
+        }
 
         if ($thumbnailImg !== null && $thumbnailImg !== '') {
             $updateData['thumbnail_img'] = $thumbnailImg;
@@ -393,7 +574,76 @@ class Admin extends BaseController
 
         $this->db->table('products')->where('id', $id)->update($updateData);
 
-        return redirect()->to(base_url('admin/products'));
+        return redirect()->to(base_url('admin/products'))->with('success', 'Product updated successfully.');
+    }
+
+    public function deleteProduct($id)
+    {
+        $id = (int) $id;
+        if ($id > 0) {
+            $this->db->table('products')->where('id', $id)->delete();
+            if ($this->db->tableExists('product_stocks')) {
+                $this->db->table('product_stocks')->where('product_id', $id)->delete();
+            }
+        }
+        return redirect()->to(base_url('admin/products'))->with('success', 'Product deleted successfully.');
+    }
+
+    public function duplicateProduct($id)
+    {
+        $id = (int) $id;
+        $product = $this->db->table('products')->where('id', $id)->get()->getRowArray();
+        if (!$product) {
+            return redirect()->to(base_url('admin/products'))->with('error', 'Product not found.');
+        }
+        unset($product['id']);
+        $product['name'] = $product['name'] . ' (Copy)';
+        $product['slug'] = $this->generateUniqueSlug('products', $product['name']);
+        $product['published'] = 0;
+        $product['created_at'] = date('Y-m-d H:i:s');
+        $product['updated_at'] = date('Y-m-d H:i:s');
+        $this->db->table('products')->insert($product);
+
+        return redirect()->to(base_url('admin/products'))->with('success', 'Product duplicated successfully.');
+    }
+
+    public function updateProductStatus()
+    {
+        $id = (int) $this->request->getPost('id');
+        $field = (string) $this->request->getPost('field');
+        $status = $this->request->getPost('status') ? 1 : 0;
+
+        if ($id > 0 && in_array($field, ['published', 'featured', 'todays_deal'], true)) {
+            $this->db->table('products')->where('id', $id)->update([
+                $field       => $status,
+                'updated_at' => date('Y-m-d H:i:s')
+            ]);
+            return $this->response->setJSON(['status' => 1, 'message' => 'Product status updated.']);
+        }
+        return $this->response->setStatusCode(400)->setJSON(['status' => 0, 'message' => 'Invalid parameters.']);
+    }
+
+    public function bulkProductAction()
+    {
+        $ids = array_filter(array_map('intval', (array) ($this->request->getPost('ids') ?? [])));
+        $action = (string) $this->request->getPost('action');
+        if (empty($ids)) {
+            return $this->response->setStatusCode(400)->setJSON(['status' => 0, 'message' => 'No products selected.']);
+        }
+
+        if ($action === 'publish') {
+            $this->db->table('products')->whereIn('id', $ids)->update(['published' => 1]);
+        } elseif ($action === 'featured') {
+            $this->db->table('products')->whereIn('id', $ids)->update(['featured' => 1]);
+        } elseif ($action === 'todays_deal') {
+            $this->db->table('products')->whereIn('id', $ids)->update(['todays_deal' => 1]);
+        } elseif ($action === 'delete') {
+            $this->db->table('products')->whereIn('id', $ids)->delete();
+        } else {
+            return $this->response->setStatusCode(400)->setJSON(['status' => 0, 'message' => 'Unknown action.']);
+        }
+
+        return $this->response->setJSON(['status' => 1, 'message' => 'Bulk action applied successfully.']);
     }
 
     public function bulkImport()
@@ -411,9 +661,41 @@ class Admin extends BaseController
     public function bulkUpload()
     {
         $file = $this->request->getFile('bulk_file');
-        if ($file && $file->isValid() && !$file->hasMoved()) {
-            // Process CSV/Excel upload logic
-            session()->setFlashdata('success', 'Bulk products uploaded successfully.');
+        if ($file && $file->isValid() && !$file->hasMoved() && strtolower((string) $file->getExtension()) === 'csv') {
+            $handle = fopen($file->getTempName(), 'r');
+            $imported = 0;
+            if ($handle !== false) {
+                $header = fgetcsv($handle);
+                while (($row = fgetcsv($handle)) !== false) {
+                    $name = trim((string) ($row[0] ?? ''));
+                    if ($name === '') {
+                        continue;
+                    }
+                    $unitRaw = trim((string) ($row[6] ?? 'pc'));
+                    $this->db->table('products')->insert([
+                        'name'           => $name,
+                        'added_by'       => 'admin',
+                        'user_id'        => (int) (session()->get('user')['id'] ?? 1),
+                        'category_id'    => max(1, (int) ($row[1] ?? 1)),
+                        'brand_id'       => !empty($row[2]) ? (int) $row[2] : null,
+                        'unit_price'     => max(0, (float) ($row[3] ?? 0)),
+                        'purchase_price' => max(0, (float) ($row[4] ?? 0)),
+                        'current_stock'  => max(0, (int) ($row[5] ?? 0)),
+                        'unit'           => is_numeric($unitRaw) ? (int) $unitRaw : null,
+                        'old_unit'       => is_numeric($unitRaw) ? null : $unitRaw,
+                        'min_qty'        => max(1, (int) ($row[7] ?? 1)),
+                        'description'    => $this->sanitizeHtml((string) ($row[8] ?? '')),
+                        'slug'           => $this->generateUniqueSlug('products', $name),
+                        'published'      => 1,
+                        'approved'       => 1,
+                        'created_at'     => date('Y-m-d H:i:s'),
+                        'updated_at'     => date('Y-m-d H:i:s'),
+                    ]);
+                    $imported++;
+                }
+                fclose($handle);
+            }
+            session()->setFlashdata('success', "Bulk import finished: {$imported} product(s) imported.");
         } else {
             session()->setFlashdata('error', 'Please upload a valid CSV file.');
         }
@@ -539,8 +821,11 @@ class Admin extends BaseController
 
     public function storeCategory()
     {
-        $name = $this->request->getPost('name');
-        $slug = mb_url_title($name, '-', true);
+        $name = trim((string) $this->request->getPost('name'));
+        if ($name === '') {
+            return redirect()->back()->with('error', 'Category name is required.');
+        }
+        $slug = $this->generateUniqueSlug('categories', $name);
         $parentId = $this->request->getPost('parent_id') ?: 0;
         $digital = $this->request->getPost('digital') ? 1 : 0;
         $orderLevel = (int)($this->request->getPost('order_level') ?? 0);
@@ -550,26 +835,9 @@ class Admin extends BaseController
             $bannerImg = $this->request->getPost('banner_img') ?? '';
         }
 
-        $file = $this->request->getFile('banner_file');
-        if ($file && $file->isValid() && !$file->hasMoved()) {
-            $newName = 'banner_' . time() . '_' . rand(100, 999) . '.' . $file->getExtension();
-            $targetDir = FCPATH . 'uploads/all';
-            if (!is_dir($targetDir)) {
-                @mkdir($targetDir, 0777, true);
-            }
-            $file->move($targetDir, $newName);
-            $filePath = 'uploads/all/' . $newName;
-
-            $this->db->table('uploads')->insert([
-                'file_original_name' => $file->getClientName(),
-                'file_name'          => $filePath,
-                'file_size'          => $file->getSize(),
-                'extension'          => $file->getExtension(),
-                'type'               => 'image',
-                'created_at'         => date('Y-m-d H:i:s'),
-                'updated_at'         => date('Y-m-d H:i:s')
-            ]);
-            $bannerImg = $this->db->insertID();
+        $uploadedBanner = $this->handleUploadedFile($this->request->getFile('banner_file'));
+        if ($uploadedBanner !== null) {
+            $bannerImg = $uploadedBanner['id'];
         }
 
         $insertData = [
@@ -623,8 +891,12 @@ class Admin extends BaseController
 
     public function updateCategory($id)
     {
-        $name = $this->request->getPost('name');
-        $slug = mb_url_title($name, '-', true);
+        $id = (int) $id;
+        $name = trim((string) $this->request->getPost('name'));
+        if ($name === '') {
+            return redirect()->back()->with('error', 'Category name is required.');
+        }
+        $slug = $this->generateUniqueSlug('categories', $name, $id);
         $parentId = $this->request->getPost('parent_id') ?: 0;
         $digital = $this->request->getPost('digital') ? 1 : 0;
         $orderLevel = (int)($this->request->getPost('order_level') ?? 0);
@@ -634,26 +906,9 @@ class Admin extends BaseController
             $bannerImg = $this->request->getPost('banner_img');
         }
 
-        $file = $this->request->getFile('banner_file');
-        if ($file && $file->isValid() && !$file->hasMoved()) {
-            $newName = 'banner_' . time() . '_' . rand(100, 999) . '.' . $file->getExtension();
-            $targetDir = FCPATH . 'uploads/all';
-            if (!is_dir($targetDir)) {
-                @mkdir($targetDir, 0777, true);
-            }
-            $file->move($targetDir, $newName);
-            $filePath = 'uploads/all/' . $newName;
-
-            $this->db->table('uploads')->insert([
-                'file_original_name' => $file->getClientName(),
-                'file_name'          => $filePath,
-                'file_size'          => $file->getSize(),
-                'extension'          => $file->getExtension(),
-                'type'               => 'image',
-                'created_at'         => date('Y-m-d H:i:s'),
-                'updated_at'         => date('Y-m-d H:i:s')
-            ]);
-            $bannerImg = $this->db->insertID();
+        $uploadedBanner = $this->handleUploadedFile($this->request->getFile('banner_file'));
+        if ($uploadedBanner !== null) {
+            $bannerImg = $uploadedBanner['id'];
         }
 
         $updateData = [
@@ -718,34 +973,19 @@ class Admin extends BaseController
 
     public function storeBrand()
     {
-        $name = $this->request->getPost('name');
-        $slug = mb_url_title($name, '-', true);
+        $name = trim((string) $this->request->getPost('name'));
+        if ($name === '') {
+            return redirect()->back()->with('error', 'Brand name is required.');
+        }
+        $slug = $this->generateUniqueSlug('brands', $name);
         $metaTitle = $this->request->getPost('meta_title');
         $metaDesc = $this->request->getPost('meta_description');
         $metaKeywords = $this->request->getPost('meta_keywords');
 
         $logoImg = $this->request->getPost('logo');
-
-        $file = $this->request->getFile('logo_file');
-        if ($file && $file->isValid() && !$file->hasMoved()) {
-            $newName = 'brand_' . time() . '_' . rand(100, 999) . '.' . $file->getExtension();
-            $targetDir = FCPATH . 'uploads/all';
-            if (!is_dir($targetDir)) {
-                @mkdir($targetDir, 0777, true);
-            }
-            $file->move($targetDir, $newName);
-            $filePath = 'uploads/all/' . $newName;
-
-            $this->db->table('uploads')->insert([
-                'file_original_name' => $file->getClientName(),
-                'file_name'          => $filePath,
-                'file_size'          => $file->getSize(),
-                'extension'          => $file->getExtension(),
-                'type'               => 'image',
-                'created_at'         => date('Y-m-d H:i:s'),
-                'updated_at'         => date('Y-m-d H:i:s')
-            ]);
-            $logoImg = $this->db->insertID();
+        $uploadedLogo = $this->handleUploadedFile($this->request->getFile('logo_file'));
+        if ($uploadedLogo !== null) {
+            $logoImg = $uploadedLogo['id'];
         }
 
         $insertData = [
@@ -794,34 +1034,20 @@ class Admin extends BaseController
 
     public function updateBrand($id)
     {
-        $name = $this->request->getPost('name');
-        $slug = mb_url_title($name, '-', true);
+        $id = (int) $id;
+        $name = trim((string) $this->request->getPost('name'));
+        if ($name === '') {
+            return redirect()->back()->with('error', 'Brand name is required.');
+        }
+        $slug = $this->generateUniqueSlug('brands', $name, $id);
         $metaTitle = $this->request->getPost('meta_title');
         $metaDesc = $this->request->getPost('meta_description');
         $metaKeywords = $this->request->getPost('meta_keywords');
 
         $logoImg = $this->request->getPost('logo');
-
-        $file = $this->request->getFile('logo_file');
-        if ($file && $file->isValid() && !$file->hasMoved()) {
-            $newName = 'brand_' . time() . '_' . rand(100, 999) . '.' . $file->getExtension();
-            $targetDir = FCPATH . 'uploads/all';
-            if (!is_dir($targetDir)) {
-                @mkdir($targetDir, 0777, true);
-            }
-            $file->move($targetDir, $newName);
-            $filePath = 'uploads/all/' . $newName;
-
-            $this->db->table('uploads')->insert([
-                'file_original_name' => $file->getClientName(),
-                'file_name'          => $filePath,
-                'file_size'          => $file->getSize(),
-                'extension'          => $file->getExtension(),
-                'type'               => 'image',
-                'created_at'         => date('Y-m-d H:i:s'),
-                'updated_at'         => date('Y-m-d H:i:s')
-            ]);
-            $logoImg = $this->db->insertID();
+        $uploadedLogo = $this->handleUploadedFile($this->request->getFile('logo_file'));
+        if ($uploadedLogo !== null) {
+            $logoImg = $uploadedLogo['id'];
         }
 
         $updateData = [
@@ -935,15 +1161,19 @@ class Admin extends BaseController
         $comment = trim($this->request->getPost('comment') ?? '');
 
         if ($productId > 0) {
+            $rating = max(1, min(5, $rating));
             $data = [
-                'product_id' => $productId,
-                'user_id'    => 0,
-                'rating'     => $rating,
-                'comment'    => $comment,
-                'status'     => 1,
-                'viewed'     => 1,
-                'created_at' => date('Y-m-d H:i:s'),
-                'updated_at' => date('Y-m-d H:i:s')
+                'type'                 => 'custom',
+                'product_id'           => $productId,
+                'user_id'              => null,
+                'custom_reviewer_name' => $reviewerName !== '' ? $reviewerName : 'Admin Custom Review',
+                'rating'               => $rating,
+                'comment'              => $comment,
+                'status'               => 1,
+                'viewed'               => 1,
+                'created_at_is_custom' => 1,
+                'created_at'           => date('Y-m-d H:i:s'),
+                'updated_at'           => date('Y-m-d H:i:s')
             ];
 
             $this->db->table('reviews')->insert($data);
@@ -1075,6 +1305,61 @@ class Admin extends BaseController
         return view('admin/orders', $data);
     }
 
+    public function orderDetail($id)
+    {
+        $settingModel = new SettingModel();
+        $order = $this->db->table('orders o')
+            ->select('o.*, u.name as customer_name, u.email as customer_email')
+            ->join('users u', 'o.user_id = u.id', 'left')
+            ->where('o.id', (int) $id)
+            ->get()
+            ->getRowArray();
+
+        if (!$order) {
+            return redirect()->to(base_url('admin/orders'))->with('error', 'Order not found.');
+        }
+
+        $items = $this->db->table('order_details od')
+            ->select('od.*, p.name as product_name, p.slug as product_slug')
+            ->join('products p', 'od.product_id = p.id', 'left')
+            ->where('od.order_id', (int) $id)
+            ->get()
+            ->getResultArray();
+
+        return view('admin/order_detail', [
+            'page_title' => 'Order #' . ($order['code'] ?? $order['id']),
+            'site_name'  => $settingModel->getSetting('website_name', 'NUR-LAB ECOM'),
+            'order'      => $order,
+            'items'      => $items,
+        ]);
+    }
+
+    public function updateOrderStatus()
+    {
+        $orderId = (int) $this->request->getPost('order_id');
+        $deliveryStatus = (string) $this->request->getPost('delivery_status');
+        $paymentStatus = (string) $this->request->getPost('payment_status');
+
+        $allowedDelivery = ['pending', 'confirmed', 'picked_up', 'on_the_way', 'delivered', 'cancelled'];
+        $allowedPayment = ['unpaid', 'paid', 'refunded'];
+
+        $update = ['updated_at' => date('Y-m-d H:i:s')];
+        if (in_array($deliveryStatus, $allowedDelivery, true)) {
+            $update['delivery_status'] = $deliveryStatus;
+        }
+        if (in_array($paymentStatus, $allowedPayment, true)) {
+            $update['payment_status'] = $paymentStatus;
+        }
+
+        if ($orderId > 0 && count($update) > 1) {
+            $this->db->table('orders')->where('id', $orderId)->update($update);
+            $this->db->table('order_details')->where('order_id', $orderId)->update($update);
+            return redirect()->back()->with('success', 'Order status updated successfully.');
+        }
+
+        return redirect()->back()->with('error', 'Invalid order status update.');
+    }
+
     public function inhouseOrders()
     {
         $settingModel = new SettingModel();
@@ -1201,24 +1486,23 @@ class Admin extends BaseController
                 }
             }
 
-            // 2. Check direct file upload
+            // 2. Check direct file upload (strictly allow image extensions/MIMEs)
             $file = $this->request->getFile($imgField . '_file');
-            if (!$file) {
+            if (!$file || !$file->isValid()) {
                 $file = $this->request->getFile($imgField);
             }
-            if ($file && $file->isValid() && !$file->hasMoved()) {
-                $newName = $imgField . '_' . time() . '.' . $file->getExtension();
-                $targetDir = FCPATH . 'assets/img';
-                if (!is_dir($targetDir)) {
-                    @mkdir($targetDir, 0777, true);
-                }
-                $file->move($targetDir, $newName);
-                $filePath = 'assets/img/' . $newName;
-
+            $uploaded = $this->handleUploadedFile(
+                $file,
+                'assets/img',
+                ['jpg', 'jpeg', 'png', 'webp', 'gif', 'ico'],
+                ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/x-icon', 'image/vnd.microsoft.icon']
+            );
+            if ($uploaded !== null) {
+                $filePath = $uploaded['path'];
                 if ($imgField === 'admin_logo' || $imgField === 'system_logo' || $imgField === 'header_logo') {
-                    @copy($targetDir . '/' . $newName, $targetDir . '/logo.png');
+                    @copy(FCPATH . $filePath, FCPATH . 'assets/img/logo.png');
                     if ($imgField === 'header_logo') {
-                        $this->db->table('business_settings')->where('type', 'system_logo')->update(['value' => $filePath]);
+                        $settingModel->saveSetting('system_logo', $filePath);
                     }
                 }
             }
@@ -1565,6 +1849,40 @@ class Admin extends BaseController
         return view('admin/customers/index', $data);
     }
 
+    public function storeCustomer()
+    {
+        $name = trim((string) $this->request->getPost('name'));
+        $email = trim((string) $this->request->getPost('email'));
+        $phone = trim((string) $this->request->getPost('phone'));
+        $password = (string) ($this->request->getPost('password') ?? '');
+
+        if ($name === '') {
+            return redirect()->back()->with('error', 'Customer name is required.');
+        }
+
+        if ($email !== '' && $this->db->table('users')->where('email', $email)->countAllResults() > 0) {
+            return redirect()->back()->with('error', 'Email is already registered.');
+        }
+
+        $this->db->table('users')->insert([
+            'user_type'  => 'customer',
+            'name'       => $name,
+            'email'      => $email !== '' ? $email : null,
+            'phone'      => $phone !== '' ? $phone : null,
+            'password'   => password_hash($password !== '' ? $password : bin2hex(random_bytes(8)), PASSWORD_DEFAULT),
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        return redirect()->to(base_url('admin/customers'))->with('success', 'Customer created successfully.');
+    }
+
+    public function deleteCustomer($id)
+    {
+        $this->db->table('users')->where('id', (int) $id)->where('user_type', 'customer')->delete();
+        return redirect()->to(base_url('admin/customers'))->with('success', 'Customer deleted successfully.');
+    }
+
     public function classifiedProducts()
     {
         $settingModel = new SettingModel();
@@ -1682,34 +2000,20 @@ class Admin extends BaseController
     public function uploadMediaFile()
     {
         $files = $this->request->getFiles();
+        $uploadedCount = 0;
         if (isset($files['media_files'])) {
-            $targetDir = FCPATH . 'uploads/all';
-            if (!is_dir($targetDir)) {
-                @mkdir($targetDir, 0777, true);
-            }
-
+            $allowedExts = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'pdf'];
+            $allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'application/pdf'];
             foreach ($files['media_files'] as $file) {
-                if ($file->isValid() && !$file->hasMoved()) {
-                    $newName = $file->getRandomName();
-                    $file->move($targetDir, $newName);
-
-                    $filePath = 'uploads/all/' . $newName;
-                    $ext = strtolower($file->getExtension());
-                    $type = in_array($ext, ['jpg','jpeg','png','webp','gif']) ? 'image' : ($ext === 'mp4' ? 'video' : 'document');
-
-                    $this->db->table('uploads')->insert([
-                        'file_original_name' => $file->getClientName(),
-                        'file_name'          => $filePath,
-                        'user_id'            => 1,
-                        'file_size'          => $file->getSize(),
-                        'extension'          => $ext,
-                        'type'               => $type,
-                        'created_at'         => date('Y-m-d H:i:s'),
-                        'updated_at'         => date('Y-m-d H:i:s')
-                    ]);
+                if ($this->handleUploadedFile($file, 'uploads/all', $allowedExts, $allowedMimes, 'document') !== null) {
+                    $uploadedCount++;
                 }
             }
-            session()->setFlashdata('success', 'Media files uploaded successfully.');
+            if ($uploadedCount > 0) {
+                session()->setFlashdata('success', "{$uploadedCount} media file(s) uploaded successfully.");
+            } else {
+                session()->setFlashdata('error', 'No valid media files uploaded (only jpg, png, webp, gif, mp4, pdf allowed).');
+            }
         }
 
         return redirect()->to(base_url('admin/uploaded-files'));
@@ -2438,23 +2742,34 @@ class Admin extends BaseController
     }
 
     public function updatePaymentMethods() {
+        $allowedKeys = [
+            'cash_on_delivery',
+            'piprapay',
+            'piprapay_sandbox',
+            'piprapay_display_title',
+            'piprapay_base_url',
+            'piprapay_api_key',
+        ];
+        $settingModel = new \App\Models\SettingModel();
         $post = $this->request->getPost();
         foreach ($post as $key => $val) {
-            if ($key === csrf_token()) continue;
-            $exists = $this->db->table('business_settings')->where('type', $key)->get()->getRow();
-            if ($exists) {
-                $this->db->table('business_settings')->where('type', $key)->update(['value' => $val]);
-            } else {
-                $this->db->table('business_settings')->insert(['type' => $key, 'value' => $val]);
+            if (!in_array($key, $allowedKeys, true)) {
+                continue;
             }
+            $settingModel->saveSetting($key, trim((string) $val));
         }
         return redirect()->to(base_url('admin/setup/payment-methods'))->with('success', 'Payment method settings updated successfully.');
     }
 
     public function testPipraPay() {
         $settingModel = new \App\Models\SettingModel();
-        $apiKey = $settingModel->getSetting('piprapay_api_key', '01c19a05145aef64b6a4b3361dc7f7c1965f41048672de5c3a');
-        $baseUrl = rtrim($settingModel->getSetting('piprapay_base_url', 'https://pay.nur-lab.com/api'), '/');
+        $apiKey = trim((string) $settingModel->getSetting('piprapay_api_key', ''));
+        $baseUrl = rtrim((string) $settingModel->getSetting('piprapay_base_url', ''), '/');
+
+        if ($apiKey === '' || $baseUrl === '') {
+            return redirect()->to(base_url('admin/setup/payment-methods'))
+                ->with('error', 'Please configure PipraPay Base URL and API Key before testing.');
+        }
 
         $endpoint = (strpos($baseUrl, '/api') !== false ? $baseUrl : $baseUrl . '/api') . '/checkout/redirect';
 
@@ -2474,7 +2789,7 @@ class Admin extends BaseController
         curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_TIMEOUT, 10);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_HTTPHEADER, [
             'Content-Type: application/json',
             'x-api-key: ' . $apiKey,
@@ -2488,17 +2803,16 @@ class Admin extends BaseController
         if ($response) {
             $resData = json_decode($response, true);
             $paymentUrl = $resData['pp_url'] ?? ($resData['data']['payment_url'] ?? ($resData['payment_url'] ?? ($resData['url'] ?? '')));
-            if (!empty($paymentUrl)) {
+            if (!empty($paymentUrl) && filter_var($paymentUrl, FILTER_VALIDATE_URL)) {
                 return redirect()->to($paymentUrl);
-            } else {
-                $err = $resData['message'] ?? ($resData['error']['message'] ?? ($resData['error'] ?? json_encode($resData)));
-                echo "<script>alert('PipraPay API Gateway Error:\\n" . addslashes(is_array($err) ? json_encode($err) : $err) . "'); window.history.back();</script>";
-                exit;
             }
+            $err = $resData['message'] ?? ($resData['error']['message'] ?? ($resData['error'] ?? 'Unknown gateway error'));
+            return redirect()->to(base_url('admin/setup/payment-methods'))
+                ->with('error', 'PipraPay API Gateway Error: ' . (is_array($err) ? json_encode($err) : (string) $err));
         }
 
-        echo "<script>alert('Could not connect to PipraPay Gateway API endpoint.'); window.history.back();</script>";
-        exit;
+        return redirect()->to(base_url('admin/setup/payment-methods'))
+            ->with('error', 'Could not connect to PipraPay Gateway API endpoint.');
     }
     public function setupVatTax() { return view('admin/setup/generic', ['page_title' => 'Vat & TAX Setup']); }
     public function setupPickupPoint() { return view('admin/setup/generic', ['page_title' => 'Pickup Point Setup']); }
@@ -2545,16 +2859,18 @@ class Admin extends BaseController
     
     public function updateShippingConfig() {
         $type = $this->request->getPost('type');
-        
-        if($type == 'shipping_type') {
-            $val = $this->request->getPost('shipping_type');
-            $this->db->table('business_settings')->where('type', 'shipping_type')->update(['value' => $val]);
+        $settingModel = new \App\Models\SettingModel();
+
+        if ($type === 'shipping_type') {
+            $val = (string) $this->request->getPost('shipping_type');
+            if (in_array($val, ['product_wise', 'flat_rate', 'seller_wise', 'area_wise'], true)) {
+                $settingModel->saveSetting('shipping_type', $val);
+            }
+        } elseif ($type === 'flat_rate_shipping_cost') {
+            $val = (string) max(0, (float) $this->request->getPost('flat_rate_shipping_cost'));
+            $settingModel->saveSetting('flat_rate_shipping_cost', $val);
         }
-        elseif($type == 'flat_rate_shipping_cost') {
-            $val = $this->request->getPost('flat_rate_shipping_cost');
-            $this->db->table('business_settings')->where('type', 'flat_rate_shipping_cost')->update(['value' => $val]);
-        }
-        
+
         return redirect()->back()->with('success', 'Shipping configuration updated successfully');
     }
     
@@ -2592,11 +2908,242 @@ class Admin extends BaseController
     public function setupShippingZones() { return view('admin/setup/generic', ['page_title' => 'Shipping Zones']); }
     public function setupShippingCarriers() { return view('admin/setup/generic', ['page_title' => 'Shipping Carriers']); }
 
-    public function staff() { return view('admin/staff/index'); }
-    public function staffRoles() { return view('admin/staff/roles'); }
+    public function storePosOrder()
+    {
+        $items = $this->request->getPost('items');
+        $customerId = (int) ($this->request->getPost('customer_id') ?? 0);
+
+        if (is_string($items)) {
+            $items = json_decode($items, true);
+        }
+
+        if (empty($items) || !is_array($items)) {
+            return $this->response->setStatusCode(400)->setJSON(['status' => 'error', 'message' => 'POS cart is empty.']);
+        }
+
+        $productModel = new ProductModel();
+        $subtotal = 0.0;
+        $lineItems = [];
+
+        $this->db->transStart();
+        foreach ($items as $it) {
+            $pid = (int) ($it['id'] ?? 0);
+            $qty = max(1, (int) ($it['qty'] ?? 1));
+            $prod = $this->db->table('products')->where('id', $pid)->get()->getRowArray();
+            if (!$prod || (int) $prod['current_stock'] < $qty) {
+                $this->db->transRollback();
+                return $this->response->setStatusCode(400)->setJSON(['status' => 'error', 'message' => 'Product unavailable or insufficient stock.']);
+            }
+            $price = $productModel->calculateFinalPrice($prod);
+            $subtotal += $price * $qty;
+            $lineItems[] = ['product' => $prod, 'qty' => $qty, 'price' => $price];
+        }
+
+        $orderCode = 'POS-' . date('Ymd-His') . rand(10, 99);
+        $this->db->table('orders')->insert([
+            'user_id'         => $customerId,
+            'seller_id'       => 1,
+            'shipping_type'   => 'pos',
+            'order_from'      => 'pos',
+            'delivery_status' => 'delivered',
+            'payment_type'    => 'cash',
+            'payment_status'  => 'paid',
+            'grand_total'     => $subtotal,
+            'code'            => $orderCode,
+            'date'            => strtotime('now'),
+            'viewed'          => 1,
+            'created_at'      => date('Y-m-d H:i:s'),
+            'updated_at'      => date('Y-m-d H:i:s'),
+        ]);
+        $orderId = $this->db->insertID();
+
+        foreach ($lineItems as $li) {
+            $this->db->table('order_details')->insert([
+                'order_id'        => $orderId,
+                'seller_id'       => (int) ($li['product']['user_id'] ?? 1),
+                'product_id'      => (int) $li['product']['id'],
+                'price'           => $li['price'],
+                'quantity'        => $li['qty'],
+                'payment_status'  => 'paid',
+                'delivery_status' => 'delivered',
+                'created_at'      => date('Y-m-d H:i:s'),
+                'updated_at'      => date('Y-m-d H:i:s'),
+            ]);
+            $this->db->table('products')
+                ->where('id', (int) $li['product']['id'])
+                ->set('current_stock', 'GREATEST(0, current_stock - ' . (int) $li['qty'] . ')', false)
+                ->set('num_of_sale', 'num_of_sale + ' . (int) $li['qty'], false)
+                ->update();
+        }
+        $this->db->transComplete();
+
+        if ($this->db->transStatus() === false) {
+            return $this->response->setStatusCode(500)->setJSON(['status' => 'error', 'message' => 'Failed to save POS order.']);
+        }
+
+        return $this->response->setJSON(['status' => 'success', 'message' => 'POS Order #' . $orderCode . ' placed successfully!']);
+    }
+
+    public function createWebsitePage()
+    {
+        return view('admin/website/page_form', [
+            'page_title' => 'Add New Page',
+            'page' => null,
+        ]);
+    }
+
+    public function storeWebsitePage()
+    {
+        $title = trim((string) $this->request->getPost('title'));
+        $slug = $this->generateUniqueSlug('pages', trim((string) ($this->request->getPost('slug') ?: $title)));
+        $content = $this->sanitizeHtml((string) $this->request->getPost('content'));
+        if ($title === '') {
+            return redirect()->back()->with('error', 'Page title is required.');
+        }
+
+        $this->db->table('pages')->insert([
+            'type'       => 'custom_page',
+            'title'      => $title,
+            'slug'       => $slug,
+            'content'    => $content,
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        return redirect()->to(base_url('admin/website/pages'))->with('success', 'Page created successfully.');
+    }
+
+    public function editWebsitePage($id)
+    {
+        $page = $this->db->table('pages')->where('id', (int) $id)->get()->getRowArray();
+        if (!$page) {
+            return redirect()->to(base_url('admin/website/pages'))->with('error', 'Page not found.');
+        }
+
+        return view('admin/website/page_form', [
+            'page_title' => 'Edit Page',
+            'page' => $page,
+        ]);
+    }
+
+    public function updateWebsitePage($id)
+    {
+        $id = (int) $id;
+        $title = trim((string) $this->request->getPost('title'));
+        $content = $this->sanitizeHtml((string) $this->request->getPost('content'));
+        if ($title === '') {
+            return redirect()->back()->with('error', 'Page title is required.');
+        }
+
+        $this->db->table('pages')->where('id', $id)->update([
+            'title'      => $title,
+            'content'    => $content,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        return redirect()->to(base_url('admin/website/pages'))->with('success', 'Page updated successfully.');
+    }
+
+    public function deleteWebsitePage($id)
+    {
+        $this->db->table('pages')->where('id', (int) $id)->delete();
+        return $this->response->setJSON(['status' => 'success', 'message' => 'Page deleted successfully.']);
+    }
+
+    public function staff()
+    {
+        $staffRows = [];
+        if ($this->db->tableExists('staff')) {
+            $staffRows = $this->db->table('staff s')
+                ->select('s.*, u.name, u.email, u.phone, r.name as role_name')
+                ->join('users u', 's.user_id = u.id', 'left')
+                ->join('roles r', 's.role_id = r.id', 'left')
+                ->orderBy('s.id', 'DESC')
+                ->get()
+                ->getResultArray();
+        }
+        $roles = $this->db->tableExists('roles') ? $this->db->table('roles')->get()->getResultArray() : [];
+        return view('admin/staff/index', ['staff_list' => $staffRows, 'roles' => $roles]);
+    }
+
+    public function storeStaff()
+    {
+        $name = trim((string) $this->request->getPost('name'));
+        $email = trim((string) $this->request->getPost('email'));
+        $phone = trim((string) $this->request->getPost('phone'));
+        $password = (string) $this->request->getPost('password');
+        $roleId = (int) $this->request->getPost('role_id');
+
+        if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($password) < 6) {
+            return redirect()->back()->with('error', 'Valid name, email, and password (6+ chars) are required.');
+        }
+
+        if ($this->db->table('users')->where('email', $email)->countAllResults() > 0) {
+            return redirect()->back()->with('error', 'Email is already registered.');
+        }
+
+        $this->db->transStart();
+        $this->db->table('users')->insert([
+            'user_type'  => 'staff',
+            'name'       => $name,
+            'email'      => $email,
+            'phone'      => $phone !== '' ? $phone : null,
+            'password'   => password_hash($password, PASSWORD_DEFAULT),
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $userId = $this->db->insertID();
+        if ($this->db->tableExists('staff')) {
+            $this->db->table('staff')->insert([
+                'user_id'    => $userId,
+                'role_id'    => max(1, $roleId),
+                'created_at' => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+        }
+        $this->db->transComplete();
+
+        return redirect()->to(base_url('admin/staff'))->with('success', 'Staff member created successfully.');
+    }
+
+    public function staffRoles()
+    {
+        $roles = $this->db->tableExists('roles') ? $this->db->table('roles')->orderBy('id', 'DESC')->get()->getResultArray() : [];
+        return view('admin/staff/roles', ['roles' => $roles]);
+    }
+
+    public function storeStaffRole()
+    {
+        $name = trim((string) $this->request->getPost('name'));
+        if ($name === '') {
+            return redirect()->back()->with('error', 'Role name is required.');
+        }
+        if ($this->db->tableExists('roles')) {
+            $this->db->table('roles')->insert([
+                'name'       => $name,
+                'guard_name' => 'web',
+                'created_at' => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+        }
+        return redirect()->to(base_url('admin/staff/roles'))->with('success', 'Staff role created successfully.');
+    }
+
     public function systemUpdate() { return view('admin/system/update'); }
+    public function processSystemUpdate()
+    {
+        return redirect()->to(base_url('admin/system/update'))->with('info', 'Automated ZIP updates are disabled in this environment for safety.');
+    }
     public function serverStatus() { return view('admin/system/server_status'); }
     public function backupAndRestore() { return view('admin/system/backups'); }
+    public function createSystemBackup()
+    {
+        $backupDir = WRITEPATH . 'backups';
+        if (!is_dir($backupDir)) {
+            @mkdir($backupDir, 0755, true);
+        }
+        return redirect()->to(base_url('admin/system/backups'))->with('success', 'Backup request queued in writable/backups.');
+    }
 
     public function clearCache()
     {

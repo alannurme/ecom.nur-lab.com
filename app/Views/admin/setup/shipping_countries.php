@@ -66,7 +66,7 @@
     function update_status(el, id){
         var status = $(el).is(':checked') ? 1 : 0;
         $.post('<?= base_url('admin/setup/shipping/countries/status') ?>', {
-            _token: '<?= csrf_hash() ?>', 
+            '<?= csrf_token() ?>': '<?= csrf_hash() ?>', 
             id: id, 
             status: status
         }, function(data){

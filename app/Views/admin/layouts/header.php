@@ -8,6 +8,9 @@ $headerSiteFavicon = $settingModel->getSetting('site_favicon', 'assets/img/logo.
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <meta name="csrf-token" content="<?= csrf_hash() ?>">
+    <meta name="app-url" content="<?= base_url() ?>">
+    <meta name="file-base-url" content="<?= base_url() ?>">
     <title><?= esc($page_title ?? 'Dashboard') ?> | <?= esc($site_name ?? 'NUR-LAB ECOM') ?></title>
     
     <!-- Favicon -->
@@ -36,6 +39,9 @@ $headerSiteFavicon = $settingModel->getSetting('site_favicon', 'assets/img/logo.
     <script src="https://cdn.jsdelivr.net/npm/summernote@0.8.18/dist/summernote-bs4.min.js"></script>
 
     <script>
+        $.ajaxSetup({
+            headers: { 'X-CSRF-TOKEN': '<?= csrf_hash() ?>' }
+        });
         var AIZ = AIZ || {};
         AIZ.data = {
             csrf: '<?= csrf_hash() ?>',

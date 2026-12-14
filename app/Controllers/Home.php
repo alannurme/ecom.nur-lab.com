@@ -85,4 +85,94 @@ class Home extends BaseController
 
         return view('frontend/home', $data);
     }
+
+    public function blog()
+    {
+        $categoryModel = new CategoryModel();
+        $settingModel = new SettingModel();
+        $db = \Config\Database::connect();
+
+        $blogs = [];
+        if ($db->tableExists('blogs')) {
+            $blogs = $db->table('blogs b')
+                ->select('b.*, bc.category_name, u.file_name as banner_path')
+                ->join('blog_categories bc', 'b.category_id = bc.id', 'left')
+                ->join('uploads u', 'b.banner = u.id', 'left')
+                ->where('b.status', 1)
+                ->orderBy('b.id', 'DESC')
+                ->get()
+                ->getResultArray();
+        }
+
+        return view('frontend/blog', [
+            'site_name'  => $settingModel->getSetting('website_name', 'NUR-LAB ECOM'),
+            'categories' => $categoryModel->getMainCategories(12),
+            'blogs'      => $blogs,
+        ]);
+    }
+
+    public function blogDetail($slug)
+    {
+        $categoryModel = new CategoryModel();
+        $settingModel = new SettingModel();
+        $db = \Config\Database::connect();
+
+        $post = null;
+        if ($db->tableExists('blogs')) {
+            $post = $db->table('blogs b')
+                ->select('b.*, bc.category_name, u.file_name as banner_path')
+                ->join('blog_categories bc', 'b.category_id = bc.id', 'left')
+                ->join('uploads u', 'b.banner = u.id', 'left')
+                ->where('b.slug', $slug)
+                ->where('b.status', 1)
+                ->get()
+                ->getRowArray();
+        }
+
+        if (!$post) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound('Blog post not found.');
+        }
+
+        return view('frontend/blog_detail', [
+            'site_name'  => $settingModel->getSetting('website_name', 'NUR-LAB ECOM'),
+            'categories' => $categoryModel->getMainCategories(12),
+            'post'       => $post,
+        ]);
+    }
+
+    public function flashDeal($slug)
+    {
+        $db = \Config\Database::connect();
+        $deal = $db->tableExists('flash_deals')
+            ? $db->table('flash_deals')->where('slug', $slug)->get()->getRowArray()
+            : null;
+
+        if (!$deal) {
+            return redirect()->to(base_url('products?discounted=1'));
+        }
+
+        return redirect()->to(base_url('products?discounted=1'));
+    }
+
+    public function subscribeNewsletter()
+    {
+        $email = trim((string) $this->request->getPost('email'));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return redirect()->back()->with('error', 'Please enter a valid email address.');
+        }
+
+        $db = \Config\Database::connect();
+        if ($db->tableExists('subscribers')) {
+            $exists = $db->table('subscribers')->where('email', $email)->get()->getRowArray();
+            if (!$exists) {
+                $db->table('subscribers')->insert([
+                    'email'      => $email,
+                    'created_at' => date('Y-m-d H:i:s'),
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+            }
+        }
+
+        return redirect()->back()->with('success', 'Subscribed to our newsletter successfully!');
+    }
 }

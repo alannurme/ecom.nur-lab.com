@@ -123,7 +123,7 @@
                 <div class="d-flex justify-content-between align-items-start mb-3">
                     <div class="d-flex align-items-center">
                         <div class="icon-wrapper primary mr-3">
-                            <img src="/public/assets/img/cards/piprapay.png" alt="PipraPay" style="max-height: 24px; object-fit: contain;" onerror="this.onerror=null; this.parentElement.innerHTML='<i class=\'las la-credit-card fs-24 text-primary\'></i>';">
+                            <img src="<?= base_url('assets/img/cards/piprapay.png') ?>" alt="PipraPay" style="max-height: 24px; object-fit: contain;" onerror="this.onerror=null; this.parentElement.innerHTML='<i class=\'las la-credit-card fs-24 text-primary\'></i>';">
                         </div>
                         <div>
                             <h6 class="fw-700 fs-16 text-dark mb-1">PipraPay / Online Payment</h6>
@@ -205,7 +205,7 @@
                             <div class="input-group-prepend">
                                 <span class="input-group-text bg-light border-right-0"><i class="las la-shield-alt"></i></span>
                             </div>
-                            <input type="text" id="piprapayApiKeyInput" name="piprapay_api_key" class="form-control border-left-0 border-right-0 pl-0" value="<?= esc($payment_methods['piprapay_api_key'] ?? '') ?>" placeholder="Enter your secret API Key">
+                            <input type="password" id="piprapayApiKeyInput" name="piprapay_api_key" class="form-control border-left-0 border-right-0 pl-0" value="<?= esc($payment_methods['piprapay_api_key'] ?? '') ?>" placeholder="Enter your secret API Key">
                             <div class="input-group-append">
                                 <button type="button" class="btn btn-light border border-left-0" onclick="toggleApiKeyVisibility();">
                                     <i id="apiKeyEyeIcon" class="las la-eye"></i>
@@ -273,10 +273,10 @@ function toggleApiKeyVisibility() {
     var icon = document.getElementById('apiKeyEyeIcon');
     if (input.type === 'password') {
         input.type = 'text';
-        icon.className = 'las la-eye';
+        icon.className = 'las la-eye-slash';
     } else {
         input.type = 'password';
-        icon.className = 'las la-eye-slash';
+        icon.className = 'las la-eye';
     }
 }
 </script>

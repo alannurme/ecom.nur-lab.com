@@ -63,10 +63,10 @@
                     Bulk Action
                 </button>
                 <div class="dropdown-menu dropdown-menu-right">
-                    <a class="dropdown-item text-secondary fs-14" href="javascript:void(0);">Publish</a>
-                    <a class="dropdown-item text-secondary fs-14" href="javascript:void(0);">Mark Featured</a>
-                    <a class="dropdown-item text-secondary fs-14" href="javascript:void(0);">Mark Todays Deal</a>
-                    <a class="dropdown-item text-danger fs-14" href="javascript:void(0);">Delete</a>
+                    <a class="dropdown-item text-secondary fs-14" href="javascript:void(0);" onclick="applyBulkProductAction('publish')">Publish</a>
+                    <a class="dropdown-item text-secondary fs-14" href="javascript:void(0);" onclick="applyBulkProductAction('featured')">Mark Featured</a>
+                    <a class="dropdown-item text-secondary fs-14" href="javascript:void(0);" onclick="applyBulkProductAction('todays_deal')">Mark Todays Deal</a>
+                    <a class="dropdown-item text-danger fs-14" href="javascript:void(0);" onclick="applyBulkProductAction('delete')">Delete</a>
                 </div>
             </div>
 
@@ -147,41 +147,43 @@
                                     </div>
                                 </td>
                                 <td>
-                                    <span class="badge badge-inline badge-soft-info border fw-600">Admin</span>
+                                    <span class="badge badge-inline badge-soft-<?= ($prod['added_by'] ?? 'admin') === 'seller' ? 'warning' : 'info' ?> border fw-600">
+                                        <?= esc(ucfirst($prod['added_by'] ?? 'admin')) ?>
+                                    </span>
                                 </td>
                                 <td>
-                                    <span class="fs-13 d-block">Base Price: <strong class="text-primary">৳<?= number_format($prod['unit_price'], 2) ?></strong></span>
-                                    <span class="fs-12 text-muted">Rating: 5.0 (0 reviews)</span>
+                                    <span class="fs-13 d-block">Base Price: <strong class="text-primary">৳<?= number_format((float) $prod['unit_price'], 2) ?></strong></span>
+                                    <span class="fs-12 text-muted">Rating: <?= number_format((float) ($prod['rating'] ?? 0), 1) ?></span>
                                 </td>
                                 <td>
-                                    <span class="fs-14 fw-700 text-dark"><?= esc($prod['current_stock'] ?? 10) ?></span>
+                                    <span class="fs-14 fw-700 text-dark"><?= esc($prod['current_stock'] ?? 0) ?></span>
                                 </td>
                                 <td>
                                     <label class="aiz-switch aiz-switch-success mb-0">
-                                        <input type="checkbox" <?= ($prod['todays_deal'] ?? 0) == 1 ? 'checked' : '' ?>>
+                                        <input type="checkbox" onchange="updateProductStatus(<?= (int) $prod['id'] ?>, 'todays_deal', this.checked)" <?= ($prod['todays_deal'] ?? 0) == 1 ? 'checked' : '' ?>>
                                         <span></span>
                                     </label>
                                 </td>
                                 <td>
                                     <label class="aiz-switch aiz-switch-success mb-0">
-                                        <input type="checkbox" <?= ($prod['published'] ?? 1) == 1 ? 'checked' : '' ?>>
+                                        <input type="checkbox" onchange="updateProductStatus(<?= (int) $prod['id'] ?>, 'published', this.checked)" <?= ($prod['published'] ?? 1) == 1 ? 'checked' : '' ?>>
                                         <span></span>
                                     </label>
                                 </td>
                                 <td>
                                     <label class="aiz-switch aiz-switch-success mb-0">
-                                        <input type="checkbox" <?= ($prod['featured'] ?? 0) == 1 ? 'checked' : '' ?>>
+                                        <input type="checkbox" onchange="updateProductStatus(<?= (int) $prod['id'] ?>, 'featured', this.checked)" <?= ($prod['featured'] ?? 0) == 1 ? 'checked' : '' ?>>
                                         <span></span>
                                     </label>
                                 </td>
                                 <td class="text-right pr-4">
-                                    <a href="<?= base_url('admin/products/edit/' . $prod['id']) ?>" class="btn btn-soft-primary btn-icon btn-circle btn-sm mr-1" title="Edit">
+                                    <a href="<?= base_url('admin/products/edit/' . (int) $prod['id']) ?>" class="btn btn-soft-primary btn-icon btn-circle btn-sm mr-1" title="Edit">
                                         <i class="las la-edit"></i>
                                     </a>
-                                    <a href="#" class="btn btn-soft-warning btn-icon btn-circle btn-sm mr-1" title="Duplicate">
+                                    <a href="<?= base_url('admin/products/duplicate/' . (int) $prod['id']) ?>" class="btn btn-soft-warning btn-icon btn-circle btn-sm mr-1" title="Duplicate">
                                         <i class="las la-copy"></i>
                                     </a>
-                                    <a href="#" class="btn btn-soft-danger btn-icon btn-circle btn-sm" title="Delete">
+                                    <a href="<?= base_url('admin/products/delete/' . (int) $prod['id']) ?>" onclick="return confirm('Delete this product permanently?')" class="btn btn-soft-danger btn-icon btn-circle btn-sm" title="Delete">
                                         <i class="las la-trash"></i>
                                     </a>
                                 </td>
@@ -205,6 +207,43 @@ document.getElementById('select-all')?.addEventListener('change', function() {
         checkbox.checked = this.checked;
     }
 });
+
+document.getElementById('search-input')?.addEventListener('input', function() {
+    var q = this.value.toLowerCase();
+    document.querySelectorAll('#products-table-body tr').forEach(function(row) {
+        row.style.display = row.textContent.toLowerCase().indexOf(q) !== -1 ? '' : 'none';
+    });
+});
+
+function updateProductStatus(id, field, status) {
+    $.post('<?= base_url('admin/products/update-status') ?>', {
+        '<?= csrf_token() ?>': '<?= csrf_hash() ?>',
+        id: id,
+        field: field,
+        status: status ? 1 : 0
+    }).fail(function() {
+        alert('Could not update product status.');
+    });
+}
+
+function applyBulkProductAction(action) {
+    var ids = [];
+    document.querySelectorAll('.select-one:checked').forEach(function(cb) { ids.push(cb.value); });
+    if (ids.length === 0) {
+        alert('Please select at least one product.');
+        return;
+    }
+    if (action === 'delete' && !confirm('Delete selected products?')) return;
+    $.post('<?= base_url('admin/products/bulk-action') ?>', {
+        '<?= csrf_token() ?>': '<?= csrf_hash() ?>',
+        action: action,
+        ids: ids
+    }, function() {
+        location.reload();
+    }).fail(function() {
+        alert('Bulk action failed.');
+    });
+}
 </script>
 
 <?= view('admin/layouts/footer') ?>

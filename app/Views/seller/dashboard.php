@@ -10,18 +10,17 @@
                             <?= esc(strtoupper(substr($seller['name'] ?? 'S', 0, 1))) ?>
                         </div>
                         <h6 class="font-weight-bold mb-0"><?= esc($seller['name'] ?? 'Seller') ?></h6>
-                        <span class="badge badge-inline badge-soft-success fs-11 mt-1">Verified Seller</span>
+                        <span class="badge badge-inline badge-soft-<?= !empty($shop['verification_status']) ? 'success' : 'warning' ?> fs-11 mt-1">
+                            <?= !empty($shop['verification_status']) ? 'Verified Seller' : 'Pending Verification' ?>
+                        </span>
                     </div>
 
                     <div class="nav flex-column nav-pills">
                         <a href="<?= base_url('seller/dashboard') ?>" class="nav-link active py-2.5 px-3 mb-1 font-weight-bold rounded-2">
                             <i class="las la-home mr-2 fs-16"></i> Dashboard Overview
                         </a>
-                        <a href="<?= base_url('admin/products/seller') ?>" class="nav-link py-2.5 px-3 mb-1 text-secondary font-weight-bold rounded-2">
-                            <i class="las la-box mr-2 fs-16"></i> My Products
-                        </a>
-                        <a href="<?= base_url('admin/orders/seller') ?>" class="nav-link py-2.5 px-3 mb-1 text-secondary font-weight-bold rounded-2">
-                            <i class="las la-shopping-cart mr-2 fs-16"></i> Orders
+                        <a href="<?= base_url('products') ?>" class="nav-link py-2.5 px-3 mb-1 text-secondary font-weight-bold rounded-2">
+                            <i class="las la-box mr-2 fs-16"></i> Storefront Catalog
                         </a>
                         <a href="<?= base_url('seller/logout') ?>" class="nav-link py-2.5 px-3 text-danger font-weight-bold rounded-2">
                             <i class="las la-sign-out-alt mr-2 fs-16"></i> Logout
@@ -35,11 +34,8 @@
                     <div class="d-flex align-items-center justify-content-between">
                         <div>
                             <h4 class="font-weight-bold text-dark mb-1">Welcome back, <?= esc($seller['name'] ?? 'Seller') ?>!</h4>
-                            <p class="text-muted fs-13 mb-0">Here is what is happening with your store today.</p>
+                            <p class="text-muted fs-13 mb-0"><?= esc($shop['name'] ?? 'Your Store') ?> — live store summary.</p>
                         </div>
-                        <a href="<?= base_url('admin/products/create') ?>" class="btn btn-primary fw-600 rounded-2">
-                            <i class="las la-plus mr-1"></i> Add New Product
-                        </a>
                     </div>
                 </div>
 
@@ -51,7 +47,7 @@
                             </div>
                             <div>
                                 <span class="fs-12 text-muted fw-600 d-block">Total Products</span>
-                                <h4 class="mb-0 font-weight-bold">12</h4>
+                                <h4 class="mb-0 font-weight-bold"><?= number_format((int)($total_products ?? 0)) ?></h4>
                             </div>
                         </div>
                     </div>
@@ -62,7 +58,7 @@
                             </div>
                             <div>
                                 <span class="fs-12 text-muted fw-600 d-block">Total Orders</span>
-                                <h4 class="mb-0 font-weight-bold">48</h4>
+                                <h4 class="mb-0 font-weight-bold"><?= number_format((int)($total_orders ?? 0)) ?></h4>
                             </div>
                         </div>
                     </div>
@@ -73,7 +69,7 @@
                             </div>
                             <div>
                                 <span class="fs-12 text-muted fw-600 d-block">Total Earnings</span>
-                                <h4 class="mb-0 font-weight-bold">৳ 45,200</h4>
+                                <h4 class="mb-0 font-weight-bold">৳ <?= number_format((float)($total_earnings ?? 0), 2) ?></h4>
                             </div>
                         </div>
                     </div>

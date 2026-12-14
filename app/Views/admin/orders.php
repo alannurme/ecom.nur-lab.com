@@ -39,7 +39,7 @@
                             </td>
                             <td class="text-muted fs-13"><?= date('d M, Y', strtotime($ord['created_at'] ?? 'now')) ?></td>
                             <td class="text-right">
-                                <button class="btn btn-sm btn-outline-primary"><i class="bi bi-eye"></i> View</button>
+                                <a href="<?= base_url('admin/orders/view/' . (int) $ord['id']) ?>" class="btn btn-sm btn-outline-primary"><i class="las la-eye"></i> View</a>
                             </td>
                         </tr>
                     <?php endforeach; ?>

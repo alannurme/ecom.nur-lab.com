@@ -31,30 +31,21 @@
                     </thead>
                     <tbody>
                         <?php
-                        $roles = [
-                            ['id' => 1, 'name' => 'Super Admin', 'permissions' => 'All System Permissions'],
-                            ['id' => 2, 'name' => 'Manager', 'permissions' => '45 Permissions Granted'],
-                            ['id' => 3, 'name' => 'Support Executive', 'permissions' => '12 Permissions Granted'],
-                            ['id' => 4, 'name' => 'Order Specialist', 'permissions' => '18 Permissions Granted'],
-                        ];
-                        foreach ($roles as $index => $role):
+                        $roleRows = !empty($roles) ? $roles : [];
+                        if (empty($roleRows)): ?>
+                            <tr><td colspan="4" class="text-center py-4 text-muted">No roles configured yet.</td></tr>
+                        <?php else:
+                        foreach ($roleRows as $index => $role):
                         ?>
                         <tr>
                             <td><?= $index + 1 ?></td>
-                            <td class="fw-600 text-dark"><?= esc($role['name']) ?></td>
-                            <td><span class="badge badge-inline badge-soft-success"><?= esc($role['permissions']) ?></span></td>
+                            <td class="fw-600 text-dark"><?= esc($role['name'] ?? '') ?></td>
+                            <td><span class="badge badge-inline badge-soft-success"><?= esc($role['guard_name'] ?? 'web') ?></span></td>
                             <td class="text-right">
-                                <a href="javascript:void(0)" class="btn btn-soft-primary btn-icon btn-circle btn-sm mr-1" title="Edit Permissions">
-                                    <i class="las la-pen"></i>
-                                </a>
-                                <?php if ($role['id'] != 1): ?>
-                                <a href="javascript:void(0)" class="btn btn-soft-danger btn-icon btn-circle btn-sm" title="Delete Role">
-                                    <i class="las la-trash"></i>
-                                </a>
-                                <?php endif; ?>
+                                <span class="text-muted fs-12">Configured</span>
                             </td>
                         </tr>
-                        <?php endforeach; ?>
+                        <?php endforeach; endif; ?>
                     </tbody>
                 </table>
             </div>

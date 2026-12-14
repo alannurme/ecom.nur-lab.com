@@ -69,7 +69,13 @@
 <script>
 function confirmDelete(id) {
     if (confirm('Are you sure you want to delete this custom page?')) {
-        alert('Page deleted successfully (Demo Action).');
+        $.post('<?= base_url('admin/website/pages/delete') ?>/' + id, {
+            '<?= csrf_token() ?>': '<?= csrf_hash() ?>'
+        }, function() {
+            location.reload();
+        }).fail(function() {
+            alert('Could not delete page.');
+        });
     }
 }
 </script>

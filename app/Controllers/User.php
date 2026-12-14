@@ -31,13 +31,22 @@ class User extends BaseController
 
     public function loginProcess()
     {
-        $email = $this->request->getPost('email');
-        $password = $this->request->getPost('password');
+        $email = trim((string) $this->request->getPost('email'));
+        $password = (string) $this->request->getPost('password');
+
+        if ($email === '' || $password === '') {
+            return redirect()->back()->with('error', 'Email and password are required.');
+        }
 
         $user = $this->db->table('users')->where('email', $email)->get()->getRowArray();
 
-        if ($user && password_verify($password, $user['password'])) {
+        if ($user && !empty($user['password']) && password_verify($password, $user['password'])) {
+            unset($user['password']);
+            $this->session->regenerate();
             $this->session->set('user', $user);
+            if (($user['user_type'] ?? '') === 'admin') {
+                return redirect()->to(base_url('admin'));
+            }
             return redirect()->to(base_url('user/dashboard'));
         }
 
@@ -59,9 +68,13 @@ class User extends BaseController
 
     public function registerProcess()
     {
-        $name = $this->request->getPost('name');
-        $email = $this->request->getPost('email');
-        $password = $this->request->getPost('password');
+        $name = trim((string) $this->request->getPost('name'));
+        $email = trim((string) $this->request->getPost('email'));
+        $password = (string) $this->request->getPost('password');
+
+        if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($password) < 6) {
+            return redirect()->back()->with('error', 'Please enter a valid name, email, and password (minimum 6 characters).');
+        }
 
         $exists = $this->db->table('users')->where('email', $email)->get()->getRowArray();
         if ($exists) {
@@ -79,8 +92,10 @@ class User extends BaseController
 
         $this->db->table('users')->insert($userData);
         $userId = $this->db->insertID();
+        unset($userData['password']);
         $userData['id'] = $userId;
 
+        $this->session->regenerate();
         $this->session->set('user', $userData);
 
         return redirect()->to(base_url('user/dashboard'));

@@ -41,47 +41,32 @@
 
                             <?php if (session()->getFlashdata('error')): ?>
                                 <div class="alert alert-danger border-0 rounded-2 fs-13 mb-3">
-                                    <i class="las la-exclamation-circle mr-1"></i> <?= session()->getFlashdata('error') ?>
+                                    <i class="las la-exclamation-circle mr-1"></i> <?= esc(session()->getFlashdata('error')) ?>
                                 </div>
                             <?php endif; ?>
-
-                            <!-- Demo Credentials Box -->
-                            <div class="bg-soft-primary p-3 rounded-2 border border-primary-20 mb-4">
-                                <div class="d-flex align-items-center justify-content-between mb-2">
-                                    <span class="fs-12 fw-700 text-primary uppercase"><i class="las la-key mr-1"></i> Demo Seller Account:</span>
-                                    <button type="button" class="btn btn-xs btn-primary fw-600 rounded" onclick="fillDemoSeller()">
-                                        Copy Demo Login
-                                    </button>
-                                </div>
-                                <div class="fs-12 text-secondary">
-                                    <div><strong>Email:</strong> <span id="demoSellerEmail">seller@example.com</span></div>
-                                    <div><strong>Password:</strong> <span>123456</span></div>
-                                </div>
-                            </div>
 
                             <form action="<?= base_url('seller/login-process') ?>" method="POST" id="sellerLoginForm">
                                 <?= csrf_field() ?>
                                 
                                 <div class="form-group mb-3">
-                                    <label class="fw-700 fs-13 text-dark">Email Address / Phone</label>
+                                    <label class="fw-700 fs-13 text-dark">Email Address</label>
                                     <div class="input-group">
                                         <div class="input-group-prepend">
                                             <span class="input-group-text bg-light border-right-0"><i class="las la-envelope text-muted"></i></span>
                                         </div>
-                                        <input type="email" name="email" id="sellerEmail" class="form-control border-left-0" placeholder="seller@example.com" value="seller@example.com" required>
+                                        <input type="email" name="email" id="sellerEmail" class="form-control border-left-0" placeholder="seller@example.com" required>
                                     </div>
                                 </div>
 
                                 <div class="form-group mb-3">
                                     <div class="d-flex justify-content-between align-items-center mb-1">
                                         <label class="fw-700 fs-13 text-dark mb-0">Password</label>
-                                        <a href="javascript:void(0);" class="fs-12 text-primary">Forgot Password?</a>
                                     </div>
                                     <div class="input-group">
                                         <div class="input-group-prepend">
                                             <span class="input-group-text bg-light border-right-0"><i class="las la-lock text-muted"></i></span>
                                         </div>
-                                        <input type="password" name="password" id="sellerPassword" class="form-control border-left-0" placeholder="••••••••" value="123456" required>
+                                        <input type="password" name="password" id="sellerPassword" class="form-control border-left-0" placeholder="••••••••" required>
                                     </div>
                                 </div>
 
@@ -109,12 +94,5 @@
         </div>
     </div>
 </main>
-
-<script>
-function fillDemoSeller() {
-    document.getElementById('sellerEmail').value = 'seller@example.com';
-    document.getElementById('sellerPassword').value = '123456';
-}
-</script>
 
 <?= view('frontend/layouts/footer', ['site_name' => $site_name]) ?>

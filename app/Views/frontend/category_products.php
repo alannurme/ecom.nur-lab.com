@@ -189,6 +189,9 @@
                     <?php if (!empty($keyword)): ?>
                         <input type="hidden" name="keyword" value="<?= esc($keyword) ?>">
                     <?php endif; ?>
+                    <?php if (!empty($selected_cat_id)): ?>
+                        <input type="hidden" name="cat_id" value="<?= (int) $selected_cat_id ?>">
+                    <?php endif; ?>
 
                     <!-- Filter Title Box -->
                     <div class="filter-card">
@@ -460,8 +463,8 @@
 
                                     <?php if ($current_page < $total_pages): ?>
                                         <li class="page-item ml-1">
-                                            <a class="page-item-link px-3 py-2 border rounded-pill text-dark fw-700 fs-13 text-decoration-none" href="?<?= http_build_query(array_merge($_GET, ['page' => $i])) ?>">
-                                                Next <i class="las la-angle-right ml-1"></i>
+                                            <a class="page-item-link px-3 py-2 border rounded-pill text-dark fw-700 fs-13 text-decoration-none" href="?<?= http_build_query(array_merge($_GET, ['page' => $current_page + 1])) ?>">
+                                                Next <i class="las la-arrow-right ml-1"></i>
                                             </a>
                                         </li>
                                     <?php endif; ?>

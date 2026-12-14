@@ -49,8 +49,19 @@ abstract class BaseController extends Controller
         if ($checked) return;
         $checked = true;
 
+        $lockFile = defined('WRITEPATH') ? WRITEPATH . 'db_installed.lock' : null;
+        if ($lockFile && is_file($lockFile)) {
+            return;
+        }
+
         try {
             $db = \Config\Database::connect();
+            if ($db->tableExists('categories') && $db->tableExists('products')) {
+                if ($lockFile) {
+                    @file_put_contents($lockFile, date('c'));
+                }
+                return;
+            }
             if (!$db->tableExists('categories') || !$db->tableExists('products')) {
                 $schemaPath = defined('ROOTPATH') ? ROOTPATH . 'schema.sql' : __DIR__ . '/../../schema.sql';
                 if (!file_exists($schemaPath)) {
@@ -73,6 +84,9 @@ abstract class BaseController extends Controller
                         }
                     }
                     $db->enableForeignKeyChecks();
+                    if ($lockFile && $db->tableExists('categories') && $db->tableExists('products')) {
+                        @file_put_contents($lockFile, date('c'));
+                    }
                 }
             }
         } catch (\Throwable $e) {

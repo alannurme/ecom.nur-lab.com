@@ -36,29 +36,23 @@
                     </thead>
                     <tbody>
                         <?php
-                        $staffList = [
-                            ['id' => 1, 'name' => 'Manager Admin', 'email' => 'manager@nur-lab.com', 'phone' => '+880 1711-000111', 'role' => 'Manager'],
-                            ['id' => 2, 'name' => 'Support Operator', 'email' => 'support@nur-lab.com', 'phone' => '+880 1822-222333', 'role' => 'Support Executive'],
-                            ['id' => 3, 'name' => 'Order Manager', 'email' => 'orders@nur-lab.com', 'phone' => '+880 1933-444555', 'role' => 'Order Specialist'],
-                        ];
-                        foreach ($staffList as $index => $staff):
+                        $staffRows = !empty($staff_list) ? $staff_list : [];
+                        if (empty($staffRows)): ?>
+                            <tr><td colspan="6" class="text-center py-4 text-muted">No staff members found.</td></tr>
+                        <?php else:
+                        foreach ($staffRows as $index => $staff):
                         ?>
                         <tr>
                             <td><?= $index + 1 ?></td>
-                            <td class="fw-600 text-dark"><?= esc($staff['name']) ?></td>
-                            <td><?= esc($staff['email']) ?></td>
-                            <td><?= esc($staff['phone']) ?></td>
-                            <td><span class="badge badge-inline badge-soft-info"><?= esc($staff['role']) ?></span></td>
+                            <td class="fw-600 text-dark"><?= esc($staff['name'] ?? '') ?></td>
+                            <td><?= esc($staff['email'] ?? '') ?></td>
+                            <td><?= esc($staff['phone'] ?? 'N/A') ?></td>
+                            <td><span class="badge badge-inline badge-soft-info"><?= esc($staff['role_name'] ?? 'Staff') ?></span></td>
                             <td class="text-right">
-                                <a href="javascript:void(0)" class="btn btn-soft-primary btn-icon btn-circle btn-sm mr-1" title="Edit">
-                                    <i class="las la-pen"></i>
-                                </a>
-                                <a href="javascript:void(0)" class="btn btn-soft-danger btn-icon btn-circle btn-sm" title="Delete">
-                                    <i class="las la-trash"></i>
-                                </a>
+                                <span class="text-muted fs-12">Active</span>
                             </td>
                         </tr>
-                        <?php endforeach; ?>
+                        <?php endforeach; endif; ?>
                     </tbody>
                 </table>
             </div>

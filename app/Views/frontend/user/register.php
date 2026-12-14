@@ -15,6 +15,7 @@
                     <?php endif; ?>
 
                     <form action="<?= base_url('user/register-process') ?>" method="POST">
+                        <?= csrf_field() ?>
                         <div class="form-group mb-3">
                             <label class="fw-700 fs-13 text-dark">Full Name *</label>
                             <input type="text" name="name" class="form-control" placeholder="Enter full name" required>

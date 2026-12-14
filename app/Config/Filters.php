@@ -34,6 +34,8 @@ class Filters extends BaseFilters
         'forcehttps'    => ForceHTTPS::class,
         'pagecache'     => PageCache::class,
         'performance'   => PerformanceMetrics::class,
+        'adminAuth'     => \App\Filters\AdminAuthFilter::class,
+        'uploaderAuth'  => \App\Filters\UploaderAuthFilter::class,
     ];
 
     /**
@@ -66,7 +68,12 @@ class Filters extends BaseFilters
     public array $globals = [
         'before' => [
             // 'honeypot',
-            // 'csrf',
+            'csrf' => [
+                'except' => [
+                    'checkout/piprapay-callback',
+                    'checkout/piprapay-webhook',
+                ],
+            ],
             // 'invalidchars',
         ],
         'after' => [
@@ -99,5 +106,23 @@ class Filters extends BaseFilters
      *
      * @var array<string, array<string, list<string>>>
      */
-    public array $filters = [];
+    public array $filters = [
+        'adminAuth' => [
+            'before' => [
+                'admin',
+                'admin/*',
+            ],
+            'except' => [
+                'admin/login',
+                'admin/login-process',
+                'admin/logout',
+            ],
+        ],
+        'uploaderAuth' => [
+            'before' => [
+                'aiz-uploader',
+                'aiz-uploader/*',
+            ],
+        ],
+    ];
 }

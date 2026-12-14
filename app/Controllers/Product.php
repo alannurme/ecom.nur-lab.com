@@ -27,6 +27,7 @@ class Product extends BaseController
             ->join('categories c', 'p.category_id = c.id', 'left')
             ->where('p.slug', $slug)
             ->where('p.published', 1)
+            ->where('p.approved', 1)
             ->get()
             ->getRowArray();
 
@@ -70,6 +71,24 @@ class Product extends BaseController
             $wholesalePrices = $wsRes;
         }
 
+        // Fetch real approved reviews
+        $reviews = [];
+        $avgRating = (float) ($product['rating'] ?? 0);
+        if ($this->db->tableExists('reviews')) {
+            $reviews = $this->db->table('reviews r')
+                ->select('r.*, u.name as user_name')
+                ->join('users u', 'r.user_id = u.id', 'left')
+                ->where('r.product_id', $product['id'])
+                ->where('r.status', 1)
+                ->orderBy('r.id', 'DESC')
+                ->get()
+                ->getResultArray();
+            if (!empty($reviews)) {
+                $sum = array_sum(array_map(static fn($r) => (float) ($r['rating'] ?? 0), $reviews));
+                $avgRating = round($sum / count($reviews), 1);
+            }
+        }
+
         $relatedProducts = $productModel->getLatestProducts(6);
 
         $data = [
@@ -79,12 +98,90 @@ class Product extends BaseController
             'photos' => $photosArray,
             'brand_name' => $brandName,
             'wholesale_prices' => $wholesalePrices,
+            'reviews' => $reviews,
+            'review_count' => count($reviews),
+            'avg_rating' => $avgRating,
             'final_price' => $productModel->calculateFinalPrice($product),
             'related_products' => $relatedProducts,
             'productModel' => $productModel
         ];
 
         return view('frontend/product_details', $data);
+    }
+
+    public function byBrand($slug)
+    {
+        $brand = $this->db->table('brands')->where('slug', $slug)->get()->getRowArray();
+        if (!$brand) {
+            return redirect()->to(base_url('products'));
+        }
+        return redirect()->to(base_url('products?brand_id=' . (int) $brand['id']));
+    }
+
+    public function auctionList()
+    {
+        return redirect()->to(base_url('products?auction=1'));
+    }
+
+    public function wholesaleList()
+    {
+        return redirect()->to(base_url('products?wholesale=1'));
+    }
+
+    public function placeBid()
+    {
+        $productId = (int) $this->request->getPost('product_id');
+        $bidAmount = (float) $this->request->getPost('amount');
+        $user = session()->get('user');
+
+        if (empty($user['id'])) {
+            return $this->response->setStatusCode(401)->setJSON([
+                'status' => 'error',
+                'message' => 'Please login first to place a bid.'
+            ]);
+        }
+
+        $product = $this->db->table('products')
+            ->where('id', $productId)
+            ->where('auction_product', 1)
+            ->where('published', 1)
+            ->get()
+            ->getRowArray();
+
+        if (!$product) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Auction product not found.']);
+        }
+
+        if ($bidAmount <= (float) $product['unit_price']) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Bid amount must be higher than current starting price.']);
+        }
+
+        if (!$this->db->tableExists('auction_product_bids')) {
+            $this->db->query('CREATE TABLE IF NOT EXISTS `auction_product_bids` (
+                `id` INT AUTO_INCREMENT PRIMARY KEY,
+                `product_id` INT NOT NULL,
+                `user_id` INT NOT NULL,
+                `amount` DOUBLE(20,2) NOT NULL,
+                `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            )');
+        }
+
+        $this->db->table('auction_product_bids')->insert([
+            'product_id' => $productId,
+            'user_id'    => (int) $user['id'],
+            'amount'     => $bidAmount,
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $this->db->table('products')->where('id', $productId)->update(['unit_price' => $bidAmount]);
+
+        return $this->response->setJSON([
+            'status' => 'success',
+            'message' => 'Bid placed successfully!',
+            'new_price' => number_format($bidAmount, 2)
+        ]);
     }
 
     public function list()
@@ -108,6 +205,7 @@ class Product extends BaseController
         $minRating = $this->request->getGet('min_rating');
         $hasWarranty = $this->request->getGet('warranty');
         $wholesale = $this->request->getGet('wholesale');
+        $auction = $this->request->getGet('auction');
 
         $page = (int)($this->request->getGet('page') ?? 1);
         if ($page < 1) $page = 1;
@@ -119,6 +217,7 @@ class Product extends BaseController
         $builder->join('categories c', 'p.category_id = c.id', 'left');
         $builder->join('brands b', 'p.brand_id = b.id', 'left');
         $builder->where('p.published', 1);
+        $builder->where('p.approved', 1);
 
         if (!empty($keyword)) {
             $builder->like('p.name', $keyword);
@@ -179,6 +278,10 @@ class Product extends BaseController
 
         if (!empty($wholesale)) {
             $builder->where('p.wholesale_product', 1);
+        }
+
+        if (!empty($auction)) {
+            $builder->where('p.auction_product', 1);
         }
 
         // Sorting

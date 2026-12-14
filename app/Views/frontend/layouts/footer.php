@@ -44,10 +44,11 @@
                     </p>
                     <div class="mt-4">
                         <h6 class="fs-13 fw-700 text-white mb-2">Subscribe to our newsletter for regular updates</h6>
-                        <form action="#" method="POST">
+                        <form action="<?= base_url('newsletter/subscribe') ?>" method="POST">
+                            <?= csrf_field() ?>
                             <div class="row gutters-10">
                                 <div class="col-8">
-                                    <input type="email" class="form-control rounded-0 bg-transparent text-white border-secondary fs-13" placeholder="Your Email Address" required>
+                                    <input type="email" name="email" class="form-control rounded-0 bg-transparent text-white border-secondary fs-13" placeholder="Your Email Address" required>
                                 </div>
                                 <div class="col-4">
                                     <button type="submit" class="btn btn-primary rounded-0 w-100 fs-13 fw-700">Subscribe</button>
@@ -109,19 +110,19 @@
                 </a>
             </div>
             <div class="col">
-                <a href="#" class="text-reset d-block text-decoration-none">
+                <a href="<?= base_url('categories') ?>" class="text-reset d-block text-decoration-none">
                     <i class="las la-list fs-20 text-muted"></i>
                     <span class="d-block fs-10 fw-600 text-muted">Categories</span>
                 </a>
             </div>
             <div class="col">
-                <a href="#" class="text-reset d-block text-decoration-none">
+                <a href="<?= base_url('cart') ?>" class="text-reset d-block text-decoration-none">
                     <i class="las la-shopping-cart fs-20 text-muted"></i>
                     <span class="d-block fs-10 fw-600 text-muted">Cart</span>
                 </a>
             </div>
             <div class="col">
-                <a href="#" class="text-reset d-block text-decoration-none">
+                <a href="<?= base_url('user/dashboard') ?>" class="text-reset d-block text-decoration-none">
                     <i class="las la-user fs-20 text-muted"></i>
                     <span class="d-block fs-10 fw-600 text-muted">Account</span>
                 </a>
@@ -135,6 +136,9 @@
     <script src="<?= base_url('assets/js/vendors.js') ?>"></script>
     <script src="<?= base_url('assets/js/aiz-core.js') ?>"></script>
     <script>
+        $.ajaxSetup({
+            headers: { 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content') }
+        });
         $(document).ready(function() {
             if (typeof AIZ !== 'undefined' && AIZ.plugins && typeof AIZ.plugins.slickCarousel === 'function') {
                 AIZ.plugins.slickCarousel();

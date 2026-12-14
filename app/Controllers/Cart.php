@@ -38,11 +38,11 @@ class Cart extends BaseController
 
     public function add()
     {
-        $productId = $this->request->getPost('product_id');
-        $qty = (int)($this->request->getPost('quantity') ?? 1);
+        $productId = (int) $this->request->getPost('product_id');
+        $qty = (int) ($this->request->getPost('quantity') ?? 1);
 
-        if (!$productId) {
-            return $this->response->setJSON(['status' => 'error', 'message' => 'Invalid product']);
+        if ($productId <= 0 || $qty <= 0) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Invalid product or quantity.']);
         }
 
         $db = \Config\Database::connect();
@@ -52,6 +52,8 @@ class Cart extends BaseController
             ->select('p.*, u.file_name as thumbnail_path')
             ->join('uploads u', 'p.thumbnail_img = u.id', 'left')
             ->where('p.id', $productId)
+            ->where('p.published', 1)
+            ->where('p.approved', 1)
             ->get()
             ->getRowArray();
 
@@ -59,14 +61,26 @@ class Cart extends BaseController
             return $this->response->setJSON(['status' => 'error', 'message' => 'Product not found']);
         }
 
-        $finalPrice = $productModel->calculateFinalPrice($product);
         $cart = $this->session->get('cart') ?? [];
+        $currentQtyInCart = isset($cart[$productId]) ? (int) $cart[$productId]['qty'] : 0;
+        $requestedTotal = $currentQtyInCart + $qty;
+        $availableStock = (int) ($product['current_stock'] ?? 0);
+
+        if ($availableStock <= 0) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'This product is currently out of stock.']);
+        }
+        if ($requestedTotal > $availableStock) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Only ' . $availableStock . ' unit(s) available in stock.']);
+        }
+
+        $finalPrice = $productModel->calculateFinalPrice($product);
 
         if (isset($cart[$productId])) {
-            $cart[$productId]['qty'] += $qty;
+            $cart[$productId]['qty'] = $requestedTotal;
+            $cart[$productId]['price'] = $finalPrice;
         } else {
             $cart[$productId] = [
-                'id' => $product['id'],
+                'id' => (int) $product['id'],
                 'name' => $product['name'],
                 'slug' => $product['slug'],
                 'price' => $finalPrice,
@@ -77,47 +91,24 @@ class Cart extends BaseController
 
         $this->session->set('cart', $cart);
 
-        $totalItems = 0;
-        $totalPrice = 0.0;
-        $cartHtml = '<ul class="list-group list-group-flush mb-0">';
-        foreach ($cart as $cKey => $cItem) {
-            $hQty = (int)($cItem['qty'] ?? 1);
-            $hPrice = (float)($cItem['price'] ?? 0);
-            $totalItems += $hQty;
-            $totalPrice += $hPrice * $hQty;
-
-            $thumb = !empty($cItem['thumbnail']) ? base_url($cItem['thumbnail']) : base_url('assets/img/placeholder.jpg');
-            $cartHtml .= '<li class="list-group-item px-4 py-3 d-flex align-items-center justify-content-between border-bottom-light" style="transition: background-color 0.15s; background-color: #fff;">';
-            $cartHtml .= '<div class="d-flex align-items-center overflow-hidden mr-3" style="flex: 1;">';
-            $cartHtml .= '<img src="' . $thumb . '" alt="" width="52" height="52" class="rounded border mr-3 flex-shrink-0" style="object-fit: cover; border-color: #e2e8f0 !important;" onerror="this.src=\'' . base_url('assets/img/placeholder.jpg') . '\'">';
-            $cartHtml .= '<div class="overflow-hidden">';
-            $cartHtml .= '<h6 class="fs-14 fw-700 mb-1 text-dark text-truncate" style="color: #1e293b !important; line-height: 1.3;" title="' . esc($cItem['name']) . '">' . esc($cItem['name']) . '</h6>';
-            $cartHtml .= '<div class="d-flex align-items-center fs-13">';
-            $cartHtml .= '<span class="badge bg-light text-dark font-weight-bold fs-11 border mr-2 px-2 py-0.5" style="color: #334155 !important;">Qty: ' . $hQty . '</span>';
-            $cartHtml .= '<span class="fw-700 text-primary fs-14">৳' . number_format($hPrice, 2) . '</span>';
-            $cartHtml .= '</div></div></div>';
-            $cartHtml .= '<a href="javascript:void(0)" onclick="removeFromCartDirect(' . $cKey . ', event)" class="text-danger p-2 rounded-circle hover-bg-light flex-shrink-0 d-flex align-items-center justify-content-center" style="width: 32px; height: 32px; text-decoration: none;" title="Remove from cart"><i class="las la-trash-alt fs-18"></i></a>';
-            $cartHtml .= '</li>';
-        }
-        $cartHtml .= '</ul>';
-
-        return $this->response->setJSON([
-            'status'     => 'success', 
-            'message'    => 'Product added to cart successfully!',
-            'cart_count' => $totalItems,
-            'cart_total' => '৳' . number_format($totalPrice, 2),
-            'cart_html'  => $cartHtml
-        ]);
+        return $this->buildCartResponse('Product added to cart successfully!');
     }
 
     public function updateQuantity()
     {
-        $productId = $this->request->getPost('product_id');
+        $productId = (int) $this->request->getPost('product_id');
         $action = $this->request->getPost('action'); // 'increase' or 'decrease' or numeric quantity
         $cart = $this->session->get('cart') ?? [];
 
-        if (isset($cart[$productId])) {
+        if ($productId > 0 && isset($cart[$productId])) {
+            $db = \Config\Database::connect();
+            $product = $db->table('products')->select('current_stock')->where('id', $productId)->get()->getRowArray();
+            $availableStock = (int) ($product['current_stock'] ?? 0);
+
             if ($action === 'increase') {
+                if ($cart[$productId]['qty'] + 1 > $availableStock) {
+                    return $this->response->setJSON(['status' => 'error', 'message' => 'Requested quantity exceeds available stock.']);
+                }
                 $cart[$productId]['qty'] += 1;
             } elseif ($action === 'decrease') {
                 $cart[$productId]['qty'] -= 1;
@@ -125,8 +116,11 @@ class Cart extends BaseController
                     unset($cart[$productId]);
                 }
             } else {
-                $qty = (int)$action;
+                $qty = (int) $action;
                 if ($qty > 0) {
+                    if ($qty > $availableStock) {
+                        return $this->response->setJSON(['status' => 'error', 'message' => 'Requested quantity exceeds available stock.']);
+                    }
                     $cart[$productId]['qty'] = $qty;
                 } else {
                     unset($cart[$productId]);
@@ -148,26 +142,27 @@ class Cart extends BaseController
         if (!empty($cart)) {
             $cartHtml .= '<ul class="list-group list-group-flush mb-0">';
             foreach ($cart as $cKey => $cItem) {
-                $hQty = (int)($cItem['qty'] ?? 1);
-                $hPrice = (float)($cItem['price'] ?? 0);
+                $safeKey = (int) $cKey;
+                $hQty = max(1, (int)($cItem['qty'] ?? 1));
+                $hPrice = max(0.0, (float)($cItem['price'] ?? 0));
                 $totalItems += $hQty;
                 $totalPrice += $hPrice * $hQty;
 
                 $thumb = !empty($cItem['thumbnail']) ? base_url($cItem['thumbnail']) : base_url('assets/img/placeholder.jpg');
                 $cartHtml .= '<li class="list-group-item px-3 py-3 d-flex align-items-center justify-content-between border-bottom-light" style="transition: background-color 0.15s; background-color: #fff;">';
                 $cartHtml .= '<div class="d-flex align-items-center overflow-hidden mr-2" style="flex: 1;">';
-                $cartHtml .= '<img src="' . $thumb . '" alt="" width="48" height="48" class="rounded border mr-2 flex-shrink-0" style="object-fit: cover; border-color: #e2e8f0 !important;" onerror="this.src=\'' . base_url('assets/img/placeholder.jpg') . '\'">';
+                $cartHtml .= '<img src="' . esc($thumb, 'attr') . '" alt="" width="48" height="48" class="rounded border mr-2 flex-shrink-0" style="object-fit: cover; border-color: #e2e8f0 !important;" onerror="this.src=\'' . base_url('assets/img/placeholder.jpg') . '\'">';
                 $cartHtml .= '<div class="overflow-hidden">';
                 $cartHtml .= '<h6 class="fs-13 fw-700 mb-1 text-dark text-truncate" style="color: #1e293b !important; line-height: 1.2;" title="' . esc($cItem['name']) . '">' . esc($cItem['name']) . '</h6>';
                 $cartHtml .= '<div class="d-flex align-items-center fs-12">';
                 $cartHtml .= '<span class="fw-700 text-primary mr-2">৳' . number_format($hPrice, 2) . '</span>';
                 $cartHtml .= '<div class="input-group input-group-sm rounded border align-items-center bg-light" style="width: 85px;">';
-                $cartHtml .= '<div class="input-group-prepend"><button class="btn btn-xs text-dark px-1.5 border-0" onclick="updateCartQtyDirect(' . $cKey . ', \'decrease\', event)"><i class="las la-minus fs-10"></i></button></div>';
+                $cartHtml .= '<div class="input-group-prepend"><button type="button" class="btn btn-xs text-dark px-1.5 border-0" onclick="updateCartQtyDirect(' . $safeKey . ', \'decrease\', event)"><i class="las la-minus fs-10"></i></button></div>';
                 $cartHtml .= '<span class="form-control form-control-sm text-center border-0 px-0 bg-transparent fw-700 fs-11" style="height: auto; padding: 2px 0;">' . $hQty . '</span>';
-                $cartHtml .= '<div class="input-group-append"><button class="btn btn-xs text-dark px-1.5 border-0" onclick="updateCartQtyDirect(' . $cKey . ', \'increase\', event)"><i class="las la-plus fs-10"></i></button></div>';
+                $cartHtml .= '<div class="input-group-append"><button type="button" class="btn btn-xs text-dark px-1.5 border-0" onclick="updateCartQtyDirect(' . $safeKey . ', \'increase\', event)"><i class="las la-plus fs-10"></i></button></div>';
                 $cartHtml .= '</div>';
                 $cartHtml .= '</div></div></div>';
-                $cartHtml .= '<a href="javascript:void(0)" onclick="removeFromCartDirect(' . $cKey . ', event)" class="text-danger p-1 rounded-circle hover-bg-light flex-shrink-0 d-flex align-items-center justify-content-center ml-1" style="width: 28px; height: 28px; text-decoration: none;" title="Remove"><i class="las la-trash-alt fs-16"></i></a>';
+                $cartHtml .= '<a href="javascript:void(0)" onclick="removeFromCartDirect(' . $safeKey . ', event)" class="text-danger p-1 rounded-circle hover-bg-light flex-shrink-0 d-flex align-items-center justify-content-center ml-1" style="width: 28px; height: 28px; text-decoration: none;" title="Remove"><i class="las la-trash-alt fs-16"></i></a>';
                 $cartHtml .= '</li>';
             }
             $cartHtml .= '</ul>';
@@ -190,9 +185,9 @@ class Cart extends BaseController
 
     public function removeAjax()
     {
-        $productId = $this->request->getPost('product_id');
+        $productId = (int) $this->request->getPost('product_id');
         $cart = $this->session->get('cart') ?? [];
-        if (isset($cart[$productId])) {
+        if ($productId > 0 && isset($cart[$productId])) {
             unset($cart[$productId]);
             $this->session->set('cart', $cart);
         }
@@ -202,8 +197,9 @@ class Cart extends BaseController
 
     public function remove($productId)
     {
+        $productId = (int) $productId;
         $cart = $this->session->get('cart') ?? [];
-        if (isset($cart[$productId])) {
+        if ($productId > 0 && isset($cart[$productId])) {
             unset($cart[$productId]);
             $this->session->set('cart', $cart);
         }

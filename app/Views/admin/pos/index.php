@@ -37,7 +37,7 @@
                 <div class="row gutters-10" id="pos-product-grid">
                     <?php if (!empty($products)): ?>
                         <?php foreach ($products as $product): ?>
-                            <div class="col-xxl-3 col-xl-4 col-lg-4 col-md-6 col-6 mb-3 pos-item" data-name="<?= strtolower(esc($product['name'])) ?>" data-category="<?= esc($product['category_id'] ?? '') ?>">
+                            <div class="col-xxl-3 col-xl-4 col-lg-4 col-md-6 col-6 mb-3 pos-item" data-name="<?= strtolower(esc($product['name'])) ?>" data-category="<?= esc($product['category_id'] ?? '') ?>" data-brand="<?= esc($product['brand_id'] ?? '') ?>">
                                 <div class="card h-100 mb-0 shadow-none border position-relative hov-shadow-out c-pointer" onclick="addToPosCart(<?= esc(json_encode($product)) ?>)">
                                     <div class="card-body p-2 text-center">
                                         <div class="img-container position-relative overflow-hidden mb-2" style="height: 120px;">
@@ -125,18 +125,25 @@
 <script>
 let posCart = [];
 
+function escapeHtml(text) {
+    return $('<div>').text(text).html();
+}
+
 function filterPosProducts() {
     let query = $('#pos-search').val().toLowerCase();
     let cat = $('#pos-category').val();
+    let brand = $('#pos-brand').val();
     
     $('.pos-item').each(function() {
-        let name = $(this).data('name');
+        let name = String($(this).data('name') || '');
         let itemCat = $(this).data('category');
+        let itemBrand = $(this).data('brand');
         
         let matchName = !query || name.includes(query);
         let matchCat = !cat || itemCat == cat;
+        let matchBrand = !brand || itemBrand == brand;
         
-        if (matchName && matchCat) {
+        if (matchName && matchCat && matchBrand) {
             $(this).show();
         } else {
             $(this).hide();
@@ -199,7 +206,7 @@ function renderPosCart() {
             <li class="list-group-item py-2 px-0 border-bottom">
                 <div class="d-flex align-items-center justify-content-between">
                     <div style="max-width: 180px;">
-                        <div class="text-truncate fw-600 fs-13">${item.name}</div>
+                        <div class="text-truncate fw-600 fs-13">${escapeHtml(item.name)}</div>
                         <div class="fs-12 text-muted">৳${item.price.toFixed(2)} x ${item.qty}</div>
                     </div>
                     <div class="d-flex align-items-center">
@@ -227,8 +234,17 @@ function processPosOrder() {
         alert('Please add at least one product to the POS cart.');
         return;
     }
-    alert('POS Order placed successfully!');
-    resetPosCart();
+    $.post('<?= base_url('admin/pos/order') ?>', {
+        '<?= csrf_token() ?>': '<?= csrf_hash() ?>',
+        customer_id: $('#pos-customer').val(),
+        items: JSON.stringify(posCart)
+    }, function(res) {
+        alert(res.message || 'POS Order placed successfully!');
+        resetPosCart();
+    }, 'json').fail(function(xhr) {
+        let msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Failed to place POS order.';
+        alert(msg);
+    });
 }
 </script>
 

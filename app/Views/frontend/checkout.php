@@ -4,7 +4,14 @@
     <div class="container">
         <h3 class="fs-22 fw-800 text-dark mb-4"><i class="las la-truck text-primary mr-1"></i> Checkout & Delivery</h3>
 
+        <?php if (session()->getFlashdata('error')): ?>
+            <div class="alert alert-danger border-0 shadow-sm mb-4">
+                <?= esc(session()->getFlashdata('error')) ?>
+            </div>
+        <?php endif; ?>
+
         <form action="<?= base_url('checkout/process') ?>" method="POST">
+            <?= csrf_field() ?>
             <div class="row">
                 <!-- Shipping Address Form -->
                 <div class="col-lg-7 mb-4">
@@ -104,12 +111,12 @@
                         </div>
                         <div class="d-flex justify-content-between mb-2 fs-14">
                             <span class="text-secondary">Shipping Fee</span>
-                            <span class="fw-700 text-dark">৳60.00</span>
+                            <span class="fw-700 text-dark">৳<?= number_format((float) ($shipping_cost ?? 60), 2) ?></span>
                         </div>
                         <hr>
                         <div class="d-flex justify-content-between mb-4 fs-18">
                             <span class="fw-800 text-dark">Total Amount</span>
-                            <span class="fw-800 text-primary">৳<?= number_format($total + 60, 2) ?></span>
+                            <span class="fw-800 text-primary">৳<?= number_format($total + (float) ($shipping_cost ?? 60), 2) ?></span>
                         </div>
 
                         <button type="submit" class="btn btn-primary btn-block btn-lg fw-700 py-3">

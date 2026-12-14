@@ -15,6 +15,7 @@
                     <?php endif; ?>
 
                     <form action="<?= base_url('user/login-process') ?>" method="POST">
+                        <?= csrf_field() ?>
                         <div class="form-group mb-3">
                             <label class="fw-700 fs-13 text-dark">Email Address</label>
                             <input type="email" name="email" class="form-control" placeholder="name@example.com" required>

@@ -7,11 +7,19 @@ $routes->get('/', 'Home::index');
 
 // Frontend Product Catalog & Search
 $routes->get('product/(:segment)', 'Product::detail/$1');
+$routes->post('product/bid', 'Product::placeBid');
 $routes->get('products', 'Product::list');
 $routes->get('search', 'Product::list');
+$routes->get('auction', 'Product::auctionList');
+$routes->get('wholesale', 'Product::wholesaleList');
 $routes->get('categories', 'Category::index');
 $routes->get('category/(:segment)', 'Category::show/$1');
 $routes->get('brands', 'Brand::index');
+$routes->get('brand/(:segment)', 'Product::byBrand/$1');
+$routes->get('blog', 'Home::blog');
+$routes->get('blog/(:segment)', 'Home::blogDetail/$1');
+$routes->get('flash-deal/(:segment)', 'Home::flashDeal/$1');
+$routes->post('newsletter/subscribe', 'Home::subscribeNewsletter');
 
 // Shopping Cart & Checkout
 $routes->get('cart', 'Cart::index');
@@ -21,6 +29,8 @@ $routes->post('cart/remove-ajax', 'Cart::removeAjax');
 $routes->get('cart/remove/(:num)', 'Cart::remove/$1');
 $routes->get('checkout', 'Checkout::index');
 $routes->post('checkout/process', 'Checkout::process');
+$routes->get('checkout/piprapay-callback', 'Checkout::piprapayCallback');
+$routes->post('checkout/piprapay-webhook', 'Checkout::piprapayWebhook');
 $routes->get('order-success/(:segment)', 'Checkout::success/$1');
 
 // Customer Authentication & Portal
@@ -30,6 +40,7 @@ $routes->get('user/register', 'User::register');
 $routes->post('user/register-process', 'User::registerProcess');
 $routes->get('user/dashboard', 'User::dashboard');
 $routes->get('user/logout', 'User::logout');
+$routes->get('logout', 'User::logout');
 
 // Seller Authentication & Portal
 $routes->get('seller/login', 'Seller::login');
@@ -41,12 +52,21 @@ $routes->get('seller/logout', 'Seller::logout');
 
 // Admin Panel Routes
 $routes->group('admin', static function ($routes) {
+    $routes->get('login', 'Admin::login');
+    $routes->post('login-process', 'Admin::loginProcess');
+    $routes->get('logout', 'Admin::logout');
     $routes->get('/', 'Admin::index');
     $routes->get('dashboard', 'Admin::index');
     $routes->get('products', 'Admin::products');
     $routes->get('products/create', 'Admin::createProduct');
     $routes->post('products/store', 'Admin::storeProduct');
     $routes->get('products/edit/(:num)', 'Admin::editProduct/$1');
+    $routes->post('products/update/(:num)', 'Admin::updateProduct/$1');
+    $routes->post('products/delete/(:num)', 'Admin::deleteProduct/$1');
+    $routes->get('products/delete/(:num)', 'Admin::deleteProduct/$1');
+    $routes->get('products/duplicate/(:num)', 'Admin::duplicateProduct/$1');
+    $routes->post('products/update-status', 'Admin::updateProductStatus');
+    $routes->post('products/bulk-action', 'Admin::bulkProductAction');
     $routes->get('products/bulk-import', 'Admin::bulkImport');
     $routes->post('products/bulk-upload', 'Admin::bulkUpload');
     $routes->get('products/bulk-export', 'Admin::bulkExport');
@@ -108,6 +128,8 @@ $routes->group('admin', static function ($routes) {
     $routes->get('orders/inhouse', 'Admin::inhouseOrders');
     $routes->get('orders/seller', 'Admin::sellerOrders');
     $routes->get('orders/pickup-point', 'Admin::pickupPointOrders');
+    $routes->get('orders/view/(:num)', 'Admin::orderDetail/$1');
+    $routes->post('orders/update-status', 'Admin::updateOrderStatus');
     
     // Delivery Boy
     $routes->get('delivery-boys', 'Admin::deliveryBoys');
@@ -125,6 +147,8 @@ $routes->group('admin', static function ($routes) {
     
     // Customers
     $routes->get('customers', 'Admin::customers');
+    $routes->post('customers/store', 'Admin::storeCustomer');
+    $routes->get('customers/delete/(:num)', 'Admin::deleteCustomer/$1');
     $routes->get('customers/classified-products', 'Admin::classifiedProducts');
     $routes->get('customers/classified-packages', 'Admin::classifiedPackages');
     
@@ -169,6 +193,11 @@ $routes->group('admin', static function ($routes) {
     $routes->get('website/header', 'Admin::websiteHeader');
     $routes->get('website/footer', 'Admin::websiteFooter');
     $routes->get('website/pages', 'Admin::websitePages');
+    $routes->get('website/pages/create', 'Admin::createWebsitePage');
+    $routes->post('website/pages/store', 'Admin::storeWebsitePage');
+    $routes->get('website/pages/edit/(:num)', 'Admin::editWebsitePage/$1');
+    $routes->post('website/pages/update/(:num)', 'Admin::updateWebsitePage/$1');
+    $routes->post('website/pages/delete/(:num)', 'Admin::deleteWebsitePage/$1');
     $routes->get('website/appearance', 'Admin::websiteAppearance');
     $routes->get('setup/features', 'Admin::setupFeatures');
     $routes->post('setup/features/update', 'Admin::updateFeatureStatus');
@@ -199,12 +228,17 @@ $routes->group('admin', static function ($routes) {
     
     // Staff & System
     $routes->get('staff', 'Admin::staff');
+    $routes->post('staff/store', 'Admin::storeStaff');
     $routes->get('staff/roles', 'Admin::staffRoles');
+    $routes->post('staff/roles/store', 'Admin::storeStaffRole');
     $routes->get('system/update', 'Admin::systemUpdate');
+    $routes->post('system/update/process', 'Admin::processSystemUpdate');
     $routes->get('system/server-status', 'Admin::serverStatus');
     $routes->get('system/backups', 'Admin::backupAndRestore');
+    $routes->post('system/backup/create', 'Admin::createSystemBackup');
 
     $routes->get('pos', 'Admin::pos');
+    $routes->post('pos/order', 'Admin::storePosOrder');
     $routes->get('pos-activation', 'Admin::posActivation');
     $routes->get('settings', 'Admin::settings');
     $routes->post('settings/save', 'Admin::saveSettings');
@@ -214,6 +248,6 @@ $routes->group('admin', static function ($routes) {
 });
 
 // AIZ Media Uploader Routes
-$routes->match(['get', 'post'], 'aiz-uploader', 'AizUploader::index');
-$routes->match(['get', 'post'], 'aiz-uploader/get-uploaded-files', 'AizUploader::getUploadedFiles');
-$routes->match(['get', 'post'], 'aiz-uploader/get_file_by_ids', 'AizUploader::getFileByIds');
+$routes->match(['GET', 'POST'], 'aiz-uploader', 'AizUploader::index');
+$routes->match(['GET', 'POST'], 'aiz-uploader/get-uploaded-files', 'AizUploader::getUploadedFiles');
+$routes->match(['GET', 'POST'], 'aiz-uploader/get_file_by_ids', 'AizUploader::getFileByIds');

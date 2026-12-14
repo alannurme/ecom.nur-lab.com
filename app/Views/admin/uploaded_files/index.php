@@ -391,7 +391,7 @@ $(document).ready(function() {
         e.preventDefault();
         var id = $(this).data('id');
         if (confirm('Are you sure you want to delete this file permanently?')) {
-            $.post('<?= base_url('admin/uploaded-files/delete') ?>/' + id, function(res) {
+            $.post('<?= base_url('admin/uploaded-files/delete') ?>/' + id, { '<?= csrf_token() ?>': '<?= csrf_hash() ?>' }, function(res) {
                 $('#file_box_' + id).fadeOut(300, function() {
                     $(this).remove();
                     filterAndSortFiles();
@@ -417,7 +417,7 @@ $(document).ready(function() {
         });
 
         if (confirm('Delete selected ' + ids.length + ' file(s) permanently?')) {
-            $.post('<?= base_url('admin/uploaded-files/bulk-delete') ?>', { ids: ids }, function(res) {
+            $.post('<?= base_url('admin/uploaded-files/bulk-delete') ?>', { '<?= csrf_token() ?>': '<?= csrf_hash() ?>', ids: ids }, function(res) {
                 ids.forEach(function(id) {
                     $('#file_box_' + id).remove();
                 });

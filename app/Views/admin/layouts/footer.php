@@ -10,6 +10,9 @@
     <script src="<?= base_url('assets/js/aiz-core.js') ?>"></script>
 
     <script>
+    $.ajaxSetup({
+        headers: { 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content') }
+    });
     $(document).ready(function() {
         // Toggle Sidebar accordion submenus on click
         $(document).on('click', '.aiz-side-nav-item > a', function(e) {
