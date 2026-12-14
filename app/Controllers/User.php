@@ -38,15 +38,16 @@ class User extends BaseController
             return redirect()->back()->with('error', 'Email and password are required.');
         }
 
-        $user = $this->db->table('users')->where('email', $email)->get()->getRowArray();
+        $user = $this->db->table('users')
+            ->where('email', $email)
+            ->where('user_type !=', 'admin')
+            ->get()
+            ->getRowArray();
 
         if ($user && !empty($user['password']) && password_verify($password, $user['password'])) {
             unset($user['password']);
             $this->session->regenerate();
             $this->session->set('user', $user);
-            if (($user['user_type'] ?? '') === 'admin') {
-                return redirect()->to(base_url('admin'));
-            }
             return redirect()->to(base_url('user/dashboard'));
         }
 

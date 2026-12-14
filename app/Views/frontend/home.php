@@ -468,15 +468,6 @@
         border-radius: 9999px;
         text-transform: uppercase;
     }
-        position: absolute;
-        top: -50%;
-        right: -10%;
-        width: 350px;
-        height: 350px;
-        background: radial-gradient(circle, rgba(37, 99, 235, 0.25) 0%, rgba(0,0,0,0) 70%);
-        border-radius: 50%;
-        pointer-events: none;
-    }
 
     /* Top Sellers Card */
     .seller-card-modern {

@@ -11,10 +11,10 @@ class UploaderAuthFilter implements FilterInterface
     public function before(RequestInterface $request, $arguments = null)
     {
         $session = session();
-        $user = $session->get('user');
+        $admin = $session->get('admin');
         $seller = $session->get('seller');
 
-        $isAdmin = is_array($user) && !empty($user['id']) && (($user['user_type'] ?? '') === 'admin');
+        $isAdmin = is_array($admin) && !empty($admin['id']) && (($admin['user_type'] ?? '') === 'admin');
         $isSeller = is_array($seller) && !empty($seller['id']) && in_array($seller['user_type'] ?? '', ['seller', 'admin'], true);
 
         if ($isAdmin || $isSeller) {

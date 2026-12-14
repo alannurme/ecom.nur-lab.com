@@ -235,9 +235,10 @@ $headerSiteFavicon = $settingModel->getSetting('site_favicon', 'assets/img/logo.
                         <?php
                         $session = session();
                         $userSession = $session->get('user');
+                        $adminSession = $session->get('admin');
                         $sellerSession = $session->get('seller');
                         $isLoggedIn = is_array($userSession) && !empty($userSession['id']);
-                        $isAdmin = $isLoggedIn && (($userSession['user_type'] ?? '') === 'admin');
+                        $isAdmin = is_array($adminSession) && !empty($adminSession['id']) && (($adminSession['user_type'] ?? '') === 'admin');
                         $userName = $isLoggedIn ? ($userSession['name'] ?? 'Account') : 'Login';
                         ?>
                         <div class="dropdown">

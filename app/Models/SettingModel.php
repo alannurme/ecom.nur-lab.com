@@ -12,8 +12,12 @@ class SettingModel extends Model
 
     public function getSetting(string $type, $default = null)
     {
-        $setting = $this->where('type', $type)->first();
-        return $setting ? $setting['value'] : $default;
+        try {
+            $setting = $this->where('type', $type)->first();
+            return $setting ? $setting['value'] : $default;
+        } catch (\Throwable $e) {
+            return $default;
+        }
     }
 
     public function saveSetting(string $type, $value)

@@ -112,11 +112,6 @@ class Filters extends BaseFilters
                 'admin',
                 'admin/*',
             ],
-            'except' => [
-                'admin/login',
-                'admin/login-process',
-                'admin/logout',
-            ],
         ],
         'uploaderAuth' => [
             'before' => [

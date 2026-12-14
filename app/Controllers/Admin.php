@@ -17,8 +17,8 @@ class Admin extends BaseController
 
     public function login()
     {
-        $user = session()->get('user');
-        if (is_array($user) && (($user['user_type'] ?? '') === 'admin')) {
+        $admin = session()->get('admin');
+        if (is_array($admin) && !empty($admin['id']) && (($admin['user_type'] ?? '') === 'admin')) {
             return redirect()->to(base_url('admin'));
         }
         $settingModel = new SettingModel();
@@ -45,7 +45,7 @@ class Admin extends BaseController
         if ($user && !empty($user['password']) && password_verify($password, $user['password'])) {
             unset($user['password']);
             session()->regenerate();
-            session()->set('user', $user);
+            session()->set('admin', $user);
             return redirect()->to(base_url('admin'));
         }
 
@@ -54,7 +54,7 @@ class Admin extends BaseController
 
     public function logout()
     {
-        session()->remove('user');
+        session()->remove('admin');
         return redirect()->to(base_url('admin/login'))->with('success', 'Logged out successfully.');
     }
 
@@ -79,7 +79,7 @@ class Admin extends BaseController
         $filePath = trim($subDir, '/') . '/' . $newName;
         $type = in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true) ? 'image' : ($ext === 'mp4' ? 'video' : $defaultType);
 
-        $sessionUser = session()->get('user');
+        $sessionUser = session()->get('admin');
         $this->db->table('uploads')->insert([
             'file_original_name' => $file->getClientName(),
             'file_name'          => $filePath,
@@ -348,7 +348,7 @@ class Admin extends BaseController
         }
         $photosString = implode(',', array_unique($galleryPhotoIds));
 
-        $sessionUser = session()->get('user');
+        $sessionUser = session()->get('admin');
         $productData = [
             'name'              => $name,
             'added_by'          => $this->request->getPost('added_by') === 'seller' ? 'seller' : 'admin',
@@ -675,7 +675,7 @@ class Admin extends BaseController
                     $this->db->table('products')->insert([
                         'name'           => $name,
                         'added_by'       => 'admin',
-                        'user_id'        => (int) (session()->get('user')['id'] ?? 1),
+                        'user_id'        => (int) (session()->get('admin')['id'] ?? 1),
                         'category_id'    => max(1, (int) ($row[1] ?? 1)),
                         'brand_id'       => !empty($row[2]) ? (int) $row[2] : null,
                         'unit_price'     => max(0, (float) ($row[3] ?? 0)),
@@ -826,7 +826,10 @@ class Admin extends BaseController
             return redirect()->back()->with('error', 'Category name is required.');
         }
         $slug = $this->generateUniqueSlug('categories', $name);
-        $parentId = $this->request->getPost('parent_id') ?: 0;
+        $parentId = (int) ($this->request->getPost('parent_id') ?: 0);
+        if ($parentId === $id) {
+            $parentId = 0;
+        }
         $digital = $this->request->getPost('digital') ? 1 : 0;
         $orderLevel = (int)($this->request->getPost('order_level') ?? 0);
         
@@ -897,7 +900,10 @@ class Admin extends BaseController
             return redirect()->back()->with('error', 'Category name is required.');
         }
         $slug = $this->generateUniqueSlug('categories', $name, $id);
-        $parentId = $this->request->getPost('parent_id') ?: 0;
+        $parentId = (int) ($this->request->getPost('parent_id') ?: 0);
+        if ($parentId === $id) {
+            $parentId = 0;
+        }
         $digital = $this->request->getPost('digital') ? 1 : 0;
         $orderLevel = (int)($this->request->getPost('order_level') ?? 0);
 
@@ -3155,7 +3161,7 @@ class Admin extends BaseController
     public function profile()
     {
         $settingModel = new SettingModel();
-        $sessionUser = session()->get('user');
+        $sessionUser = session()->get('admin');
         
         $adminUser = null;
         if (!empty($sessionUser['id'])) {
@@ -3206,7 +3212,8 @@ class Admin extends BaseController
             // Refresh session user data if logged in
             $updatedUser = $this->db->table('users')->where('id', $id)->get()->getRowArray();
             if ($updatedUser) {
-                session()->set('user', $updatedUser);
+                unset($updatedUser['password']);
+                session()->set('admin', $updatedUser);
             }
         }
 

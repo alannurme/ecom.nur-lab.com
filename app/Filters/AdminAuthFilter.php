@@ -10,12 +10,22 @@ class AdminAuthFilter implements FilterInterface
 {
     public function before(RequestInterface $request, $arguments = null)
     {
-        $session = session();
-        $user = $session->get('user');
+        $pathsToCheck = [
+            trim((string) $request->getUri()->getPath(), '/'),
+            trim((string) uri_string(), '/'),
+        ];
+        foreach ($pathsToCheck as $path) {
+            if ($path !== '' && preg_match('#(?:^|/)admin/(?:login|login-process|logout)$#i', $path)) {
+                return null;
+            }
+        }
 
-        $isAdmin = is_array($user)
-            && !empty($user['id'])
-            && (($user['user_type'] ?? '') === 'admin');
+        $session = session();
+        $admin = $session->get('admin');
+
+        $isAdmin = is_array($admin)
+            && !empty($admin['id'])
+            && (($admin['user_type'] ?? '') === 'admin');
 
         if ($isAdmin) {
             return null;

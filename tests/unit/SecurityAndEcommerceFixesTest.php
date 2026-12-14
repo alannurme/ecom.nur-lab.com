@@ -26,6 +26,7 @@ final class SecurityAndEcommerceFixesTest extends CIUnitTestCase
 
     public function testAdminAuthFilterBlocksGuest(): void
     {
+        session()->remove('admin');
         session()->remove('user');
         $filter = new AdminAuthFilter();
         $request = service('incomingrequest');
@@ -37,6 +38,7 @@ final class SecurityAndEcommerceFixesTest extends CIUnitTestCase
 
     public function testAdminAuthFilterBlocksNonAdminUser(): void
     {
+        session()->remove('admin');
         session()->set('user', ['id' => 99, 'user_type' => 'customer', 'name' => 'Test']);
         $filter = new AdminAuthFilter();
         $request = service('incomingrequest');
@@ -49,17 +51,18 @@ final class SecurityAndEcommerceFixesTest extends CIUnitTestCase
 
     public function testAdminAuthFilterAllowsAdminUser(): void
     {
-        session()->set('user', ['id' => 1, 'user_type' => 'admin', 'name' => 'Admin']);
+        session()->set('admin', ['id' => 1, 'user_type' => 'admin', 'name' => 'Admin']);
         $filter = new AdminAuthFilter();
         $request = service('incomingrequest');
 
         $result = $filter->before($request);
         $this->assertNull($result);
-        session()->remove('user');
+        session()->remove('admin');
     }
 
     public function testUploaderAuthFilterBlocksGuest(): void
     {
+        session()->remove('admin');
         session()->remove('user');
         session()->remove('seller');
         $filter = new UploaderAuthFilter();
@@ -103,6 +106,29 @@ final class SecurityAndEcommerceFixesTest extends CIUnitTestCase
     {
         $source = file_get_contents(APPPATH . 'Views/frontend/layouts/header.php');
         $this->assertStringNotContainsString("where('user_type', 'admin')", (string) $source);
+    }
+
+    public function testAdminAuthFilterAllowsLoginRoutesWithoutRedirectLoop(): void
+    {
+        session()->remove('admin');
+        session()->remove('user');
+
+        $loginResult = $this->get('admin/login');
+        $loginResult->assertOK();
+        $loginResult->assertSee('Admin Panel');
+
+        $adminResult = $this->get('admin');
+        $adminResult->assertRedirect();
+        $this->assertStringContainsString('admin/login', (string) $adminResult->getRedirectUrl());
+
+        $logoutResult = $this->get('admin/logout');
+        $logoutResult->assertRedirect();
+        $this->assertStringContainsString('admin/login', (string) $logoutResult->getRedirectUrl());
+
+        $filter = new AdminAuthFilter();
+        $request = service('incomingrequest');
+        $request->getUri()->setPath('admin/login-process');
+        $this->assertNull($filter->before($request));
     }
 
     public function testAllControllerClassesAndRoutedMethodsExist(): void

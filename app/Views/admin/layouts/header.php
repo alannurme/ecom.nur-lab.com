@@ -641,7 +641,7 @@ $headerSiteFavicon = $settingModel->getSetting('site_favicon', 'assets/img/logo.
                         </button>
                         <div class="dropdown-menu dropdown-menu-right shadow-sm mt-2 border-0 py-2" style="min-width: 150px;">
                             <a class="dropdown-item fs-13 py-2 text-secondary" href="<?= base_url('admin/profile') ?>"><i class="las la-user-circle mr-2 fs-16"></i> Profile</a>
-                            <a class="dropdown-item fs-13 py-2 text-secondary" href="<?= base_url('user/logout') ?>"><i class="las la-sign-out-alt mr-2 fs-16"></i> Logout</a>
+                            <a class="dropdown-item fs-13 py-2 text-secondary" href="<?= base_url('admin/logout') ?>"><i class="las la-sign-out-alt mr-2 fs-16"></i> Logout</a>
                         </div>
                     </div>
                 </div>
